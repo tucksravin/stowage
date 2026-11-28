@@ -6,6 +6,9 @@
   } from './lib/model';
   import AddForm from './lib/ui/AddForm.svelte';
   import Editor from './lib/ui/Editor.svelte';
+  import History from './lib/ui/History.svelte';
+  import Photo from './lib/ui/Photo.svelte';
+  import Setup from './lib/ui/Setup.svelte';
   import type { AppState } from './lib/ui/state.svelte';
   import WhereSelect from './lib/ui/WhereSelect.svelte';
 
@@ -129,12 +132,14 @@
   </header>
 
   <nav class="modes" aria-label="View">
-    <button type="button" class="mode-btn" id="tabInv" aria-current={app.sorting ? 'false' : 'page'} onclick={() => app.setView('inventory')}>Inventory</button>
+    <button type="button" class="mode-btn" id="tabInv" aria-current={app.page === 'list' && !app.sorting ? 'page' : 'false'} onclick={() => app.setView('inventory')}>Inventory</button>
     {#if app.sort}
       <button type="button" class="mode-btn" id="tabSort" aria-current={app.sorting ? 'page' : 'false'} onclick={() => app.setView('sort')}>Sort: {app.sort.name}</button>
     {:else if app.loaded && !naming}
       <button type="button" class="ghost" id="startSortBtn" onclick={() => (naming = true)}>Start a sort</button>
     {/if}
+    <button type="button" class="mode-btn quiet" id="tabHistory" aria-current={app.page === 'history' ? 'page' : 'false'} onclick={() => app.setView('history')}>History</button>
+    <button type="button" class="mode-btn quiet" id="tabSetup" aria-current={app.page === 'setup' ? 'page' : 'false'} onclick={() => app.setView('setup')}>Setup</button>
   </nav>
   {#if naming && !app.sort}
     <form class="startsort" onsubmit={startSort} autocomplete="off">
@@ -145,7 +150,9 @@
     </form>
   {/if}
 
-  {#if app.sorting}
+  {#if app.page !== 'list'}
+    <!-- The history and setup pages explain themselves. -->
+  {:else if app.sorting}
     <p class="intro body">Go one kind of thing at a time. Write each thing down and drop it in a pile; "Not sorted" is for the hard ones. Marking a thing sold, given or tossed takes effect that day.</p>
   {:else}
     <p class="intro body">Everything I own and where it is. Each thing sits in a place or a numbered box, so moving a box moves what is in it. Use Find to check what you have before you buy or build.</p>
@@ -155,6 +162,11 @@
     <p class="device-note">This list is kept on this device, in this browser, and nowhere else. Clearing the browser's data clears the list, so save a copy now and then.</p>
   {/if}
 
+  {#if app.page === 'history'}
+    <History {app} />
+  {:else if app.page === 'setup'}
+    <Setup {app} />
+  {:else}
   <section class="top" aria-label="Summary and new item">
     <div>
       {#if app.sorting}
@@ -269,6 +281,7 @@
                 {#each g.rows as it (it.id)}
                   {@const q = qtyOf(it)}
                   <li class="item" class:is-gone={!present(it)} class:is-done={app.sorting && isDone(app.ctx, it)}>
+                    <Photo {app} id={it.photos?.[0]} />
                     <div class="main">
                       <button type="button" class="name" aria-expanded={app.editId === it.id} onclick={() => toggleEdit(it.id)}>{it.name || '(no name)'}</button>
                       <span class="meta">{#if it.low || (it.type === 'part' && q === 0)}<span class="flag">{q === 0 ? 'Out. ' : 'Running low. '}</span>{/if}{meta(it)}</span>
@@ -306,6 +319,8 @@
       {/if}
     </div>
   </section>
+
+  {/if}
 
   {#if app.sorting && app.sort}
     <section class="finish" aria-label="Finish the sort">

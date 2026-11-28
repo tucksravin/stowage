@@ -52,3 +52,32 @@ export function kindId(label: string, taken: Iterable<string>): string {
   while (used.has(`${base}-${n}`)) n += 1;
   return `${base}-${n}`;
 }
+
+/** Add a kind. Null when the label is blank or already on the list. */
+export function addKind(kinds: Kind[], label: string): Kind[] | null {
+  const l = label.trim();
+  if (!l || kinds.some((k) => k.label.toLowerCase() === l.toLowerCase())) return null;
+  return [...kinds, { id: kindId(l, kinds.map((k) => k.id)), label: l }];
+}
+
+/** Rename a kind. Its id stays, so things of that kind follow. Null when the label is blank, taken or unchanged. */
+export function renameKind(kinds: Kind[], id: string, label: string): Kind[] | null {
+  const l = label.trim();
+  const cur = kinds.find((k) => k.id === id);
+  if (!cur || !l || l === cur.label) return null;
+  if (kinds.some((k) => k.id !== id && k.label.toLowerCase() === l.toLowerCase())) return null;
+  return kinds.map((k) => (k.id === id ? { id, label: l } : k));
+}
+
+/** Take a kind off the list. Things of that kind keep the id and show as having no kind. Null when it would leave none. */
+export function removeKind(kinds: Kind[], id: string): Kind[] | null {
+  const next = kinds.filter((k) => k.id !== id);
+  return next.length && next.length !== kinds.length ? next : null;
+}
+
+/** How many records use each kind id. */
+export function kindCounts(items: { category?: string | null }[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const i of items) if (i.category) m.set(i.category, (m.get(i.category) ?? 0) + 1);
+  return m;
+}

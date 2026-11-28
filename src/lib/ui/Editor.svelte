@@ -1,10 +1,11 @@
 <script lang="ts">
   // The editor for one record: a thing, parts, a box or a place. It saves only the fields that changed.
   import {
-    destinationsOf, diff, draftOf, fullPath, GOES_CHOICES, isBoxy, kindId, lastUsedChoices, NOT_PLACED, num, plural, present, qtyOf,
+    destinationsOf, diff, draftOf, MAX_PHOTOS, fullPath, GOES_CHOICES, isBoxy, kindId, lastUsedChoices, NOT_PLACED, num, plural, present, qtyOf,
     r2, RESERVED_PILE_IDS, split, STATUS_CHOICES, type Destination, type Draft, type Item,
   } from '../model';
   import { saveError, type AppState } from './state.svelte';
+  import Photo from './Photo.svelte';
   import WhereSelect from './WhereSelect.svelte';
 
   let { app, item, onclose }: { app: AppState; item: Item; onclose: () => void } = $props();
@@ -33,6 +34,10 @@
   let fixedLb = $state<number | null>(dest0?.fixedLb ?? null);
   let prefix = $state(dest0?.labelPrefix ?? '');
   let doneIs = $state<Destination['done']>(dest0?.done ?? 'packed');
+
+  let photoFiles = $state<FileList | null>(null);
+  // Photos saved by a save that then failed, so a second try does not keep them twice.
+  let fresh: string[] = [];
 
   let splitN = $state<number | null>(null);
   let splitTo = $state('');
@@ -63,6 +68,17 @@
   async function save(): Promise<void> {
     busy = true;
     status = { text: 'Saving…', err: false };
+    try {
+      if (photoFiles?.length && !fresh.length) {
+        status = { text: 'Saving photos…', err: false };
+        fresh = await app.addPhotos(photoFiles, MAX_PHOTOS - d.photos.length);
+        d.photos = [...d.photos, ...fresh];
+      }
+    } catch (e) {
+      busy = false;
+      status = { text: saveError(e, "The photos didn't save. Try again, or with smaller ones."), err: true };
+      return;
+    }
     const { patch, logs, removedPhotos } = diff(app.ix, read, draft());
     const dests = destinations((patch.name ?? read.name).trim());
     if (!(await app.patch(read, patch, logs))) {
@@ -203,6 +219,22 @@
       {#if d.status === 'sold' || d.status === 'given' || d.status === 'lent'}
         <label class="f"><span>To whom</span><input type="text" id="e_to" bind:value={d.to} /></label>
       {/if}
+    </div>
+  {/if}
+
+  {#if d.photos.length}
+    <div class="photos">
+      {#each d.photos as id (id)}
+        <figure>
+          <Photo {app} {id} alt={`Photo of ${read.name}`} size={120} />
+          <button type="button" class="ghost" onclick={() => (d.photos = d.photos.filter((x) => x !== id))}>Remove</button>
+        </figure>
+      {/each}
+    </div>
+  {/if}
+  {#if d.photos.length < MAX_PHOTOS}
+    <div class="row">
+      <label class="f"><span>{boxy ? 'Add photos of what is inside' : 'Add photos'}, up to {MAX_PHOTOS} in all</span><input type="file" id="e_photo" accept="image/*" multiple bind:files={photoFiles} /></label>
     </div>
   {/if}
 

@@ -2,6 +2,26 @@
 
 Newest first.
 
+## 2026-11-28, about 11:55am PT: photos, history, setup
+
+**Netlify site linked: yes.** This work is on the branch `photos-history-kinds` and waits for the owner's say.
+
+- **Photos:** up to five on a thing, box or place, from the add form and the editor. Each is shrunk in the browser to 1600 px on the long side as JPEG before it is kept (a 3000 by 2000 test picture was stored at 1600 by 1067). The first is the row's thumbnail. A photo is deleted only when no record still points at it.
+- **History page:** the log, newest first, by day, in plain words (`logLine` in `history.ts`), with a find box. A row's name opens the thing if it still exists.
+- **Setup page:** the kinds list can be renamed, added to, cut, and put back to the starting list. A rename keeps the id, so things follow. The page also lists the places things are going; they are still made in a top-level place's editor.
+- 146 tests. Driven in a headless browser at desktop and phone widths, no console errors.
+- **Corrects the entry below:** a push to `main` was seen to build and publish by itself, within about ten seconds.
+
+### Known limits
+
+- If saving a record fails after its new photos were stored, those photos stay stored with nothing pointing at them. Nothing sweeps them yet.
+- A destination can only be made from a place. One with no place cannot be made from the screens.
+
+### Next
+
+1. The Netlify side: functions over Netlify Blobs behind the `Store` interface, the passphrase, then reading photos with the Anthropic API. Needs the owner's passphrase and API key set on the site.
+2. The importer.
+
 ## 2026-11-28, about 11:30am PT: the site is linked and has its address
 
 **Netlify site linked: yes.** A push to `main` now deploys. From here on, work goes on a branch and waits for the owner's say before it is merged. Batch merges: each production deploy may be charged.

@@ -1,7 +1,7 @@
 <script lang="ts">
   // Add by hand. Where and kind stay set for the next one.
   import {
-    GOES_CHOICES, labelSuggest, UNDECIDED, lastUsedChoices, newId, newItemBody, num, pathText, qtyOf, similar,
+    GOES_CHOICES, labelSuggest, MAX_PHOTOS, UNDECIDED, lastUsedChoices, newId, newItemBody, num, pathText, qtyOf, similar,
     type AddForm, type GoesBy, type ItemType, type NewItem,
   } from '../model';
   import { saveError, type AppState } from './state.svelte';
@@ -28,6 +28,8 @@
   let rebuy = $state('');
   let untilMove = $state(false);
   let notes = $state('');
+  let photoFiles = $state<FileList | null>(null);
+  let photoInput: HTMLInputElement | undefined = $state();
 
   let newName = $state('');
   let newIn = $state('');
@@ -86,6 +88,11 @@
       };
       // A place made just above is already in the index: the store tells its subscribers before the add resolves.
       const body = newItemBody(app.ix, form, labelSuggest(app.ix, app.settings, dest || null));
+      if (photoFiles?.length) {
+        status = { text: 'Saving photos…', err: false };
+        const ids = await app.addPhotos(photoFiles, MAX_PHOTOS);
+        if (ids.length) body.photos = ids;
+      }
       await app.add(body);
       app.remember('kind', kind);
       const to = body.sort ? app.ctx.piles.find((p) => p.id === body.sort?.pile)?.long : null;
@@ -103,6 +110,8 @@
       rebuy = '';
       untilMove = false;
       notes = '';
+      photoFiles = null;
+      if (photoInput) photoInput.value = '';
       nameInput?.focus();
     } catch (e) {
       status = { text: saveError(e, "That didn't save. Press Add again."), err: true };
@@ -178,16 +187,15 @@
       <label class="f narrow"><span>Lb each</span><input type="number" id="fWeight" bind:value={weightLb} min="0" step="any" inputmode="decimal" /></label>
     </div>
   {/if}
-  {#if type !== 'place'}
-    <details class="more">
-      <summary>{type === 'box' ? 'More: how it travels, notes' : 'More: worth, last used, notes'}</summary>
+  <details class="more">
+      <summary>{type === 'box' ? 'More: how it travels, notes, photos' : type === 'place' ? 'More: notes, photos' : 'More: worth, last used, notes, photos'}</summary>
       {#if type === 'box'}
         <div class="row">
           <label class="f mid"><span>How it travels</span>
             <select id="fGoes" bind:value={goesBy}>{#each GOES_CHOICES as [v, t] (v)}<option value={v}>{t}</option>{/each}</select>
           </label>
         </div>
-      {:else}
+      {:else if type !== 'place'}
         <div class="row">
           <label class="f narrow"><span>Would sell for, $</span><input type="number" id="fResale" bind:value={resaleUsd} min="0" step="any" inputmode="decimal" /></label>
           <label class="f narrow"><span>Costs to replace, $</span><input type="number" id="fReplace" bind:value={replaceUsd} min="0" step="any" inputmode="decimal" /></label>
@@ -206,8 +214,10 @@
       <div class="row">
         <label class="f"><span>Notes</span><textarea id="fNotes" bind:value={notes} placeholder={type === 'box' ? 'Anything worth knowing about the box' : 'Model, serial, condition. For a bin of small parts: what is in it'}></textarea></label>
       </div>
-    </details>
-  {/if}
+      <div class="row">
+        <label class="f"><span>Photos, up to {MAX_PHOTOS}</span><input type="file" id="fPhoto" accept="image/*" multiple bind:files={photoFiles} bind:this={photoInput} /></label>
+      </div>
+  </details>
   <div class="actions">
     <button class="primary" type="submit" disabled={busy || !app.loaded}>Add</button>
     <p class="hint">{type === 'box' ? 'Write the label on two sides of the box.' : boxy ? 'Add the place first, then each thing in it.' : app.sorting ? 'Where, kind and pile stay set for the next one.' : 'Where and kind stay set for the next one.'}</p>

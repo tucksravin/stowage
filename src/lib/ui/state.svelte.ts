@@ -1,10 +1,11 @@
 // What the screens share: the saved list, what is being looked at, and the ways to change it.
 
 import {
-  activeSort, buildIndex, clashes, groupRows, kindsOf, newId, setPile, sortCtx, tally, toCsv, today, toggleDone, visible, listText,
+  activeSort, buildIndex, clashes, groupRows, kindsOf, newId, present, setPile, sortCtx, tally, toCsv, today, toggleDone, visible, listText,
   type Filter, type GroupBy, type Item, type ItemPatch, type LogNote, type NewItem, type Settings, type Show, type Sort, type Tally,
 } from '../model';
 import { isConflict, type Snapshot, type Store } from '../store';
+import { shrink } from './photos';
 
 const pref = {
   get(k: string): string | null {
@@ -23,6 +24,8 @@ const pref = {
   },
 };
 
+export type View = 'inventory' | 'sort' | 'history' | 'setup';
+
 export class AppState {
   snap = $state.raw<Snapshot>({ items: [], sorts: [], settings: {} });
   loaded = $state(false);
@@ -37,7 +40,7 @@ export class AppState {
   groupBy = $state<GroupBy>((['where', 'kind', 'pile'] as const).find((g) => g === pref.get('group')) ?? 'where');
   editId = $state<string | null>(null);
   /** Which view was asked for. Null: the sort view when a sort is running, else the inventory. */
-  view = $state<'inventory' | 'sort' | null>(null);
+  view = $state<View | null>(null);
   /** Sort view only: the pile being looked at, or "" for all. */
   pile = $state('');
 
@@ -46,7 +49,9 @@ export class AppState {
   ctx = $derived(sortCtx(this.snap.sorts, this.snap.settings));
   sort = $derived<Sort | null>(activeSort(this.snap.sorts, this.snap.settings));
   /** Is the sort view showing? Only while a sort is running. */
-  sorting = $derived(!!this.sort && this.view !== 'inventory');
+  sorting = $derived(!!this.sort && (this.view === null || this.view === 'sort'));
+  /** The page showing: the list (inventory or sort), the history, or setup. */
+  page = $derived<'list' | 'history' | 'setup'>(this.view === 'history' || this.view === 'setup' ? this.view : 'list');
   grouping = $derived<GroupBy>(this.groupBy === 'pile' && !this.sorting ? 'where' : this.groupBy);
   filter = $derived<Filter>({ q: this.q, show: this.show, where: this.where, pile: this.sorting ? this.pile : '', sorting: this.sorting });
   rows = $derived(visible(this.ix, this.kinds, this.ctx, this.filter));
@@ -156,10 +161,42 @@ export class AppState {
     }
   }
 
+  /** Go to a record in the inventory and open its editor. */
+  open(id: string): void {
+    const it = this.ix.byId.get(id);
+    if (!it) return;
+    this.setView('inventory');
+    this.q = '';
+    this.show = present(it) ? 'have' : 'all';
+    this.editId = id;
+  }
+
+  private urls = new Map<string, Promise<string | null>>();
+
+  /** An address the page can show a saved photo from. Null when the photo is not there. */
+  photoUrl(id: string): Promise<string | null> {
+    let u = this.urls.get(id);
+    if (!u) {
+      u = this.store.getPhoto(id).then((b) => (b ? URL.createObjectURL(b) : null), () => null);
+      this.urls.set(id, u);
+    }
+    return u;
+  }
+
+  /** Shrink and save up to `room` pictures. Returns their ids, in order. */
+  async addPhotos(files: Iterable<File> | null | undefined, room: number): Promise<string[]> {
+    const ids: string[] = [];
+    for (const f of [...(files ?? [])].slice(0, Math.max(0, room))) ids.push(await this.store.putPhoto(await shrink(f)));
+    return ids;
+  }
+
   /** A photo is deleted only when no other record still points at it. */
   async dropPhoto(photoId: string, exceptItemId: string): Promise<void> {
     if (this.snap.items.some((o) => o.id !== exceptItemId && o.photos?.includes(photoId))) return;
     await this.store.deletePhoto(photoId).catch(() => {});
+    const u = await this.urls.get(photoId);
+    if (u) URL.revokeObjectURL(u);
+    this.urls.delete(photoId);
   }
 
   async patchSettings(patch: Partial<Settings>): Promise<boolean> {
@@ -172,7 +209,7 @@ export class AppState {
     }
   }
 
-  setView(v: 'inventory' | 'sort'): void {
+  setView(v: View): void {
     this.view = v;
     this.pile = '';
     this.where = '';

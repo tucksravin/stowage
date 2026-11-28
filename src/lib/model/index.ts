@@ -7,3 +7,4 @@ export * from './labels';
 export * from './edit';
 export * from './csv';
 export * from './view';
+export * from './history';
