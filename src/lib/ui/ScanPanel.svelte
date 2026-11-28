@@ -19,6 +19,8 @@
     blobs: Blob[];
     urls: string[];
     error: string;
+    /** What the reading used, so its cost can be worked out. */
+    used: string;
   }
 
   let scan = $state<Scan | null>(null);
@@ -43,7 +45,7 @@
     const remembered = app.recall('where');
     where = remembered && app.ix.byId.has(remembered) ? remembered : '';
     const pile = app.recall('pile') || UNDECIDED;
-    const mine: Scan = { busy: true, ctl: new AbortController(), rows: [], blobs: [], urls: [], error: '' };
+    const mine: Scan = { busy: true, ctl: new AbortController(), rows: [], blobs: [], urls: [], error: '', used: '' };
     scan = mine;
     try {
       const blobs: Blob[] = [];
@@ -53,7 +55,8 @@
       scan = { ...mine, blobs, urls: blobs.map((b) => URL.createObjectURL(b)) };
       const out = await app.session.scan(blobs, mine.ctl.signal);
       if (scan?.ctl !== mine.ctl) return;
-      scan = { ...scan, busy: false, rows: out.rows.map((r) => ({ ...r, pile: app.ctx.piles.some((p) => p.id === pile) ? pile : UNDECIDED })) };
+      const used = `Read by ${out.model}: ${out.usage.inputTokens.toLocaleString('en-US')} tokens in, ${out.usage.outputTokens.toLocaleString('en-US')} out.`;
+      scan = { ...scan, busy: false, used, rows: out.rows.map((r) => ({ ...r, pile: app.ctx.piles.some((p) => p.id === pile) ? pile : UNDECIDED })) };
     } catch (e) {
       if (mine.ctl.signal.aborted || scan?.ctl !== mine.ctl) return;
       scan = { ...scan, busy: false, error: e instanceof ScanFailed ? e.message : 'The photo couldn’t be read just now. Try again.' };
@@ -150,6 +153,7 @@
         <button type="button" class="ghost" disabled={saving} onclick={close}>Discard</button>
       </div>
       <p class="status" class:err={status.err} role="status" id="scanStatus">{status.text}</p>
+      <p class="hint" id="scanUsed">{scan.used}</p>
     {/if}
   </section>
 {/if}
