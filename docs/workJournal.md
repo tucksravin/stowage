@@ -2,6 +2,10 @@
 
 Newest first.
 
+## 2026-11-28, about 11:25am PT: a Netlify site exists, not linked
+
+**Netlify site linked: no.** A site named `stowage-8uwj` was created (the name `stowage` was taken on netlify.app), but it is not connected to this repo, so a push to `main` still deploys nothing. Connecting the repo is done in Netlify's own settings. Once it is, change this line and work on a branch.
+
 ## 2026-11-28, about 11:15am PT: the sort view
 
 **Netlify site linked: no** (checked before the push).
