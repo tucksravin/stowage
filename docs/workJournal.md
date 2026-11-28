@@ -2,7 +2,7 @@
 
 Newest first.
 
-## 2026-11-28, about 11:55am PT: photos, history, setup
+## 2026-11-28, about 11:40am PT: photos, history, setup
 
 **Netlify site linked: yes.** This work is on the branch `photos-history-kinds` and waits for the owner's say.
 
