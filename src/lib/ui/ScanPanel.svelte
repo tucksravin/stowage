@@ -48,7 +48,8 @@
     try {
       const blobs: Blob[] = [];
       for (const f of files) blobs.push(await shrink(f));
-      if (scan !== mine) return;
+      // Compare by the controller: `scan` is a reactive copy, never the same object as `mine`.
+      if (scan?.ctl !== mine.ctl) return;
       scan = { ...mine, blobs, urls: blobs.map((b) => URL.createObjectURL(b)) };
       const out = await app.session.scan(blobs, mine.ctl.signal);
       if (scan?.ctl !== mine.ctl) return;
