@@ -146,3 +146,7 @@ input[type="file"] { font: inherit; font-size: 14px; color: var(--ink-muted); ma
 .name.gone:hover { text-decoration: none; }
 .setup .group .hint { margin-bottom: var(--space-3); max-width: 80ch; }
 .setup .main input { max-width: 360px; }
+
+/* Signing in, and where the list is kept. */
+.gate { max-width: 520px; }
+.linkish { background: none; border: 0; padding: 0; font: inherit; color: var(--ink); text-decoration: underline; cursor: pointer; }

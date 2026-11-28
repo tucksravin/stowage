@@ -7,7 +7,7 @@ import {
 import { isConflict, type Snapshot, type Store } from '../store';
 import { shrink } from './photos';
 
-const pref = {
+export const pref = {
   get(k: string): string | null {
     try {
       return localStorage.getItem('stowage.' + k);
@@ -62,7 +62,11 @@ export class AppState {
     return new Map<string, Tally>();
   });
 
-  constructor(readonly store: Store) {}
+  /**
+   * `signOut`: leave the shared list. `useSite`: go to the shared list from a list kept on this device.
+   * Each is there only when it applies.
+   */
+  constructor(readonly store: Store, readonly session: { signOut?: () => void; useSite?: () => void } = {}) {}
 
   get settings(): Settings {
     return this.snap.settings;

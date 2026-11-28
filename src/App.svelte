@@ -159,7 +159,11 @@
   {/if}
 
   {#if app.store.kind === 'device'}
-    <p class="device-note">This list is kept on this device, in this browser, and nowhere else. Clearing the browser's data clears the list, so save a copy now and then.</p>
+    <p class="device-note">This list is kept on this device, in this browser, and nowhere else. Clearing the browser's data clears the list, so save a copy now and then.
+      {#if app.session.useSite}<button type="button" class="linkish" id="useSite" onclick={app.session.useSite}>Sign in to the shared list instead</button>{/if}</p>
+  {:else if app.store.kind === 'site'}
+    <p class="device-note">This list is kept on this site, behind its passphrase, and is the same on every device that signs in.
+      {#if app.session.signOut}<button type="button" class="linkish" id="signOut" onclick={app.session.signOut}>Sign out</button>{/if}</p>
   {/if}
 
   {#if app.page === 'history'}

@@ -1,7 +1,8 @@
 // A store that keeps everything in one place it can reach directly: memory, or this device.
-// The rules (versions, merging, the log) live here; a backing only loads and saves.
+// The rules for versions and merging are the model's (`writes.ts`); a backing only loads and saves.
 
 import { newId } from '../model/format';
+import { applyWrite, type Doc, type Rec, type WriteOp } from '../model/writes';
 import type { Item, ItemPatch, LogEntry, NewItem, NewLogEntry, Settings, Sort } from '../model/types';
 import { ConflictError, NotFoundError, type Snapshot, type Store, type WriteOpts } from './types';
 
@@ -26,13 +27,6 @@ export interface Backing {
   /** Tell other open copies that something changed, and hear when they say so. */
   announce?(): void;
   onAnnounce?(fn: () => void): void;
-}
-
-/** Merge a patch: named fields replace, null included; `undefined` is skipped. */
-function merge<T extends object>(rec: T, patch: Partial<T>): T {
-  const out = { ...rec };
-  for (const [k, v] of Object.entries(patch)) if (v !== undefined) (out as Record<string, unknown>)[k] = v;
-  return out;
 }
 
 export class LocalStore implements Store {
@@ -91,11 +85,22 @@ export class LocalStore implements Store {
     return this.clock().toISOString();
   }
 
+  /** The records as the rules see them. */
+  private doc(): Doc {
+    return { items: [...this.items.values()], sorts: [...this.sorts.values()], settings: this.settings };
+  }
+
+  /** Run one change through the shared rules; a refusal becomes the error the screens know. */
+  private rule(w: WriteOp): Rec | null {
+    const r = applyWrite(this.doc(), w, this.now());
+    if (r.ok) return r.record;
+    if (r.code === 'conflict') throw new ConflictError(r.collection, r.id, r.current);
+    throw new NotFoundError(r.collection, r.id);
+  }
+
   addItem(body: NewItem, id: string = newId('i')): Promise<Item> {
     return this.serial(async () => {
-      if (this.items.has(id)) throw new ConflictError('items', id, this.items.get(id)!);
-      const now = this.now();
-      const item: Item = { ...body, id, rev: 1, createdAt: body.createdAt ?? now, updatedAt: body.updatedAt ?? now };
+      const item = this.rule({ op: 'addItem', id, body }) as Item;
       await this.backing.putItem(item);
       this.items.set(id, item);
       this.publish();
@@ -105,14 +110,7 @@ export class LocalStore implements Store {
 
   patchItem(id: string, patch: ItemPatch, opts: WriteOpts = {}): Promise<Item> {
     return this.serial(async () => {
-      const cur = this.items.get(id);
-      if (!cur) {
-        if (opts.rev != null) throw new ConflictError('items', id, null);
-        throw new NotFoundError('items', id);
-      }
-      if (opts.rev != null && opts.rev !== (cur.rev ?? 0)) throw new ConflictError('items', id, cur);
-      const { id: _id, rev: _rev, v: _v, ...fields } = patch as Partial<Item>;
-      const next: Item = { ...merge(cur, fields), id, rev: (cur.rev ?? 0) + 1, updatedAt: fields.updatedAt ?? this.now() };
+      const next = this.rule({ op: 'patchItem', id, patch, rev: opts.rev }) as Item;
       await this.backing.putItem(next);
       this.items.set(id, next);
       this.publish();
@@ -122,9 +120,8 @@ export class LocalStore implements Store {
 
   deleteItem(id: string, opts: WriteOpts = {}): Promise<void> {
     return this.serial(async () => {
-      const cur = this.items.get(id);
-      if (!cur) return;
-      if (opts.rev != null && opts.rev !== (cur.rev ?? 0)) throw new ConflictError('items', id, cur);
+      if (!this.items.has(id)) return;
+      this.rule({ op: 'deleteItem', id, rev: opts.rev });
       await this.backing.deleteItem(id);
       this.items.delete(id);
       this.publish();
@@ -133,8 +130,7 @@ export class LocalStore implements Store {
 
   addSort(sort: Omit<Sort, 'rev'>): Promise<Sort> {
     return this.serial(async () => {
-      if (this.sorts.has(sort.id)) throw new ConflictError('sorts', sort.id, this.sorts.get(sort.id)!);
-      const next: Sort = { ...sort, rev: 1 };
+      const next = this.rule({ op: 'addSort', sort }) as Sort;
       await this.backing.putSort(next);
       this.sorts.set(next.id, next);
       this.publish();
@@ -144,10 +140,7 @@ export class LocalStore implements Store {
 
   patchSort(id: string, patch: Partial<Omit<Sort, 'id' | 'rev'>>, opts: WriteOpts = {}): Promise<Sort> {
     return this.serial(async () => {
-      const cur = this.sorts.get(id);
-      if (!cur) throw new NotFoundError('sorts', id);
-      if (opts.rev != null && opts.rev !== (cur.rev ?? 0)) throw new ConflictError('sorts', id, cur);
-      const next: Sort = { ...merge(cur, patch), id, rev: (cur.rev ?? 0) + 1 };
+      const next = this.rule({ op: 'patchSort', id, patch, rev: opts.rev }) as Sort;
       await this.backing.putSort(next);
       this.sorts.set(id, next);
       this.publish();
@@ -157,10 +150,7 @@ export class LocalStore implements Store {
 
   patchSettings(patch: Partial<Omit<Settings, 'rev'>>, opts: WriteOpts = {}): Promise<Settings> {
     return this.serial(async () => {
-      const cur = this.settings;
-      if (opts.rev != null && opts.rev !== (cur.rev ?? 0)) throw new ConflictError('settings', 'app', cur);
-      const { rev: _rev, ...fields } = patch as Settings;
-      const next: Settings = { ...merge(cur, fields), rev: (cur.rev ?? 0) + 1 };
+      const next = this.rule({ op: 'patchSettings', patch, rev: opts.rev }) as Settings;
       await this.backing.putSettings(next);
       this.settings = next;
       this.publish();

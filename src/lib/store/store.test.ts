@@ -2,6 +2,8 @@ import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it } from 'vitest';
 import type { NewItem } from '../model/types';
 import { deviceBacking, deviceStore } from './device';
+import { memoryBlobs } from '../server/blobs';
+import { localNetlifyBlobs, testSite } from '../server/testing';
 import { LocalStore, memoryBacking, memoryStore } from './local';
 import { ConflictError, isConflict, NotFoundError, type Store } from './types';
 
@@ -11,6 +13,8 @@ const thing = (name: string, over: Partial<NewItem> = {}): NewItem => ({ v: 2, n
 const adapters: [string, () => Store][] = [
   ['memory', () => memoryStore()],
   ['device', () => deviceStore('t' + Math.random(), new IDBFactory())],
+  ['site', () => testSite(memoryBlobs()).store()],
+  ['site, on Netlify’s local Blobs,', () => testSite(localNetlifyBlobs()).store()],
 ];
 
 describe.each(adapters)('the %s store', (_name, make) => {
