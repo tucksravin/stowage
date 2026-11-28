@@ -2,7 +2,18 @@
 
 Newest first.
 
-## 2026-11-28, about 11:25am PT: a Netlify site exists, not linked
+## 2026-11-28, about 11:30am PT: the site is linked and has its address
+
+**Netlify site linked: yes.** A push to `main` now deploys. From here on, work goes on a branch and waits for the owner's say before it is merged. Batch merges: each production deploy may be charged.
+
+- **Address:** https://stowage.tuckerlemos.com (also https://stowage-8uwj.netlify.app). HTTPS works; plain HTTP redirects to it.
+- **Linked through Netlify's API,** with the Netlify GitHub App already installed on the owner's account, branch `main`, no deploy key. The build command and folder come from `netlify.toml`.
+- **The first production deploy** built commit `efa8d9e` as soon as the repo was linked, and the page served is the app (title "Stowage").
+- **The domain's DNS is a Netlify zone,** so Netlify added the record for the address itself, and the domain's existing wildcard certificate covers it.
+- **Not yet seen:** a push to `main` starting a build by itself. The first build was started by the linking. Merging this entry is the first such push; check that a deploy follows.
+- No change to the app. The passphrase, the API key, functions and storage are still to do.
+
+## 2026-11-28, about 11:25am PT: a Netlify site exists, not linked (superseded by the entry above)
 
 **Netlify site linked: no.** A site named `stowage-8uwj` was created (the name `stowage` was taken on netlify.app), but it is not connected to this repo, so a push to `main` still deploys nothing. Connecting the repo is done in Netlify's own settings. Once it is, change this line and work on a branch.
 
