@@ -20,7 +20,9 @@ It is early. I am building it through a move of my own, and this is the first wo
 - **A history** of moves, sales, count changes and decisions, and a copy of everything as CSV.
 - **Your own kinds of thing**: rename, add and remove them.
 
-Not built yet: adding from a photo, and a list shared across phone and laptop. They are next.
+- **One list on every device**, when you host it yourself with a passphrase: see `docs/site.md`.
+
+Not built yet: adding from a photo. It is next.
 
 ## Try it
 
@@ -31,6 +33,8 @@ npm run dev
 
 With no setup, the list is kept on your device, in the browser's own storage. Nothing is sent anywhere. Clearing the browser's data clears the list, so save a CSV copy now and then.
 
+To share one list between a phone and a laptop, deploy it to Netlify and set a passphrase: `docs/site.md`.
+
 ## Work on it
 
 ```sh
@@ -40,7 +44,8 @@ npm run build    # the site, into dist/
 ```
 
 - `src/lib/model/` holds the data shape and every rule as pure functions, with tests beside them. Start here.
-- `src/lib/store/` is the one interface the screens use for saved data, and the adapter that keeps it on the device.
+- `src/lib/store/` is the one interface the screens use for saved data, with an adapter that keeps it on the device and one that keeps it on the site.
+- `src/lib/server/` and `netlify/functions/` are the site's side: the request handler, signing in, and Netlify Blobs.
 - `src/lib/ui/` and `src/App.svelte` are the screens, in Svelte 5.
 - `docs/data.md` describes the saved records.
 

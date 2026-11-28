@@ -40,6 +40,10 @@ async function readJson(req: Request): Promise<unknown> {
   return JSON.parse(text) as unknown;
 }
 
+/** Wait a little, longer each time and never the same twice, so writers that collided do not collide again. */
+const backOff = (tries: number): Promise<void> => new Promise((r) => setTimeout(r, Math.random() * 40 * (tries + 1)));
+const TRIES = 12;
+
 const logKey = (at: string): string => `log/${/^\d{4}-\d{2}/.test(at) ? at.slice(0, 7) : '0000-00'}.json`;
 
 export function createApi({ blobs, env, now = () => new Date(), extra }: ApiDeps): (req: Request) => Promise<Response> {
@@ -92,7 +96,8 @@ export function createApi({ blobs, env, now = () => new Date(), extra }: ApiDeps
       if (why) return json({ code: 'bad_request', message: why, at }, 400);
     }
     // Read the latest, apply the rules, and save only if nobody saved in between. If somebody did, start again from theirs.
-    for (let tries = 0; tries < 8; tries += 1) {
+    for (let tries = 0; tries < TRIES; tries += 1) {
+      if (tries) await backOff(tries);
       const { doc, etag } = await readDoc();
       const r = applyWrites(doc, ops as WriteOp[], now().toISOString());
       if (!r.ok) return json(r, r.code === 'conflict' ? 409 : 404);
@@ -128,7 +133,8 @@ export function createApi({ blobs, env, now = () => new Date(), extra }: ApiDeps
     if (typeof e?.itemId !== 'string' || typeof e.name !== 'string' || typeof e.what !== 'string') return fail(400, 'bad_request', 'A log row needs itemId, name and what.');
     const full = { ...e, id: newId('l'), at: typeof e.at === 'string' && e.at ? e.at : now().toISOString() } as LogEntry;
     const key = logKey(full.at);
-    for (let tries = 0; tries < 8; tries += 1) {
+    for (let tries = 0; tries < TRIES; tries += 1) {
+      if (tries) await backOff(tries);
       const got = await blobs.get(key);
       const rows = got ? (JSON.parse(got.text) as LogEntry[]) : [];
       if (await blobs.set(key, JSON.stringify([...rows, full]), got?.etag ?? null)) return json(full, 201);
