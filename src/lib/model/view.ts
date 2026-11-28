@@ -65,14 +65,14 @@ export function groupRows(ix: Index, kinds: Kind[], ctx: SortCtx, f: Filter, by:
   if (by === 'pile') {
     for (const p of ctx.piles) group(p.id, p.long);
     for (const it of rows) groups.get(pileOf(ctx, it))?.rows.push(it);
-    return [...groups.values()].filter((g) => g.rows.length).map(sortRows(ctx));
+    return [...groups.values()].filter((g) => g.rows.length).map(sortRows(ctx, f.sorting));
   }
   if (by === 'kind') {
     for (const it of rows) {
       const label = kindLabel(kinds, it.category);
       group(label ? it.category! : '', label ?? NO_KIND).rows.push(it);
     }
-    return [...groups.values()].sort(byTitleBlankLast).map(sortRows(ctx));
+    return [...groups.values()].sort(byTitleBlankLast).map(sortRows(ctx, f.sorting));
   }
   const plain = !f.q.trim() && !f.sorting && f.show !== 'gone';
   if (plain && f.where !== NOWHERE) {
@@ -82,16 +82,16 @@ export function groupRows(ix: Index, kinds: Kind[], ctx: SortCtx, f: Filter, by:
     const c = parentOf(ix, it);
     group(c ? c.id : '', c ? fullPath(ix, c) : NOT_PLACED, c).rows.push(it);
   }
-  return [...groups.values()].sort(byTitleBlankLast).map(sortRows(ctx));
+  return [...groups.values()].sort(byTitleBlankLast).map(sortRows(ctx, f.sorting));
 }
 
-/** Within a group: what is here first, not-done before done, then by name. */
-const sortRows = (ctx: SortCtx) => (g: Group): Group => ({
+/** Within a group: what is here first, then by name. In the sort view, not-done comes before done. */
+const sortRows = (ctx: SortCtx, sorting: boolean) => (g: Group): Group => ({
   ...g,
   rows: g.rows.slice().sort(
     (a, b) =>
       Number(present(b)) - Number(present(a)) ||
-      Number(isDone(ctx, a)) - Number(isDone(ctx, b)) ||
+      (sorting ? Number(isDone(ctx, a)) - Number(isDone(ctx, b)) : 0) ||
       String(a.name).localeCompare(String(b.name)),
   ),
 });

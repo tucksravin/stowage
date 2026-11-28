@@ -1,7 +1,7 @@
 <script lang="ts">
   // Add by hand. Where and kind stay set for the next one.
   import {
-    GOES_CHOICES, labelSuggest, lastUsedChoices, newId, newItemBody, num, pathText, qtyOf, similar,
+    GOES_CHOICES, labelSuggest, UNDECIDED, lastUsedChoices, newId, newItemBody, num, pathText, qtyOf, similar,
     type AddForm, type GoesBy, type ItemType, type NewItem,
   } from '../model';
   import { saveError, type AppState } from './state.svelte';
@@ -33,6 +33,10 @@
   let newIn = $state('');
   let newIsBox = $state(false);
   let newLabel = $state('');
+
+  // svelte-ignore state_referenced_locally
+  let pile = $state(app.recall('pile') || UNDECIDED);
+  const pileId = $derived(app.ctx.piles.some((p) => p.id === pile) ? pile : UNDECIDED);
 
   let busy = $state(false);
   let status = $state({ text: '', err: false });
@@ -78,13 +82,14 @@
       const form: AddForm = {
         type, name: trimmed, where: dest || null, kind, label, goesBy, qty: num(qty), unit, weightLb: num(weightLb), weighed,
         resaleUsd: num(resaleUsd), replaceUsd: num(replaceUsd), lastUsed, rebuy: rebuy === 'yes' ? true : rebuy === 'no' ? false : null,
-        untilMove, notes,
+        untilMove, notes, pile: pileId, sortId: app.sorting ? app.ctx.sortId : null,
       };
       // A place made just above is already in the index: the store tells its subscribers before the add resolves.
       const body = newItemBody(app.ix, form, labelSuggest(app.ix, app.settings, dest || null));
       await app.add(body);
       app.remember('kind', kind);
-      status = { text: body.label ? `Added "${trimmed}" as ${body.label}.` : `Added "${trimmed}".`, err: false };
+      const to = body.sort ? app.ctx.piles.find((p) => p.id === body.sort?.pile)?.long : null;
+      status = { text: body.label ? `Added "${trimmed}" as ${body.label}.` : to ? `Added "${trimmed}" to ${to}.` : `Added "${trimmed}".`, err: false };
       name = '';
       label = '';
       goesBy = '';
@@ -158,6 +163,14 @@
       </div>
     </div>
   {/if}
+  {#if !boxy && app.sorting}
+    <fieldset class="piles" role="radiogroup" aria-label="Pile">
+      <legend>Pile</legend>
+      {#each app.ctx.piles as p (p.id)}
+        <button type="button" class="pile-btn" role="radio" aria-checked={p.id === pileId} onclick={() => { pile = p.id; app.remember('pile', p.id); }}>{p.label}</button>
+      {/each}
+    </fieldset>
+  {/if}
   {#if !boxy}
     <div class="row">
       <label class="f narrow"><span>How many</span><input type="number" id="fQty" bind:value={qty} min="0" step="any" inputmode="decimal" placeholder="1" /></label>
@@ -197,7 +210,7 @@
   {/if}
   <div class="actions">
     <button class="primary" type="submit" disabled={busy || !app.loaded}>Add</button>
-    <p class="hint">{type === 'box' ? 'Write the label on two sides of the box.' : boxy ? 'Add the place first, then each thing in it.' : 'Where and kind stay set for the next one.'}</p>
+    <p class="hint">{type === 'box' ? 'Write the label on two sides of the box.' : boxy ? 'Add the place first, then each thing in it.' : app.sorting ? 'Where, kind and pile stay set for the next one.' : 'Where and kind stay set for the next one.'}</p>
   </div>
   <p class="status" class:err={status.err} role="status">{status.text}</p>
 </form>

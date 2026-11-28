@@ -14,10 +14,11 @@ It is early. I am building it through a move of my own, and this is the first wo
 - **Add by hand.** Where and kind stay set for the next one, and it tells you when a similar name is already listed.
 - **Find, group and filter**: by name, note, kind or box; by where it is or by kind; things you have, or things gone and lent.
 - **Weight as a budget.** A weight for one of each thing, marked weighed or a guess. A packed box can carry its own weighed total. Unweighed things are counted, never treated as zero. Give a place a limit and Stowage shows what is in it against that limit.
+- **A sort**, for a move or a clear-out: name the places things are going, and each becomes a pile next to sell, give away, toss and not sorted. Marking a thing done takes effect at once: sold, given and tossed set its status and the day; loaded moves it. Each pile shows its count and weight against the place's limit.
 - **Parts that run down**: counts with plus and minus, a unit, a running-low mark, and a split that moves part of a count elsewhere.
 - **A history** of moves, sales and count changes, and a copy of everything as CSV.
 
-Not built yet: the sort view (piles for a move), photos, adding from a photo, a shared list across phone and laptop, and a screen for the history. They are next, roughly in that order.
+Not built yet: photos, adding from a photo, a shared list across phone and laptop, and a screen for the history. They are next, roughly in that order.
 
 ## Try it
 

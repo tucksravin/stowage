@@ -144,6 +144,14 @@ describe('the list', () => {
     expect(visible(x, kinds, ctx, { ...f, pile: 'sell' }).map((i) => i.id)).toEqual(['a']);
   });
 
+  it('orders by name alone outside the sort view, even while a sort is running', () => {
+    const ctx = sortCtx(sorts(), settings());
+    const rows = [item('b', { name: 'Anvil', sort: { id: 's1', pile: 'boat', doneAt: 'x' } }), item('c', { name: 'Bucket' })];
+    const x = buildIndex(rows);
+    expect(groupRows(x, kinds, ctx, all, 'where', rows)[0]!.rows.map((i) => i.name)).toEqual(['Anvil', 'Bucket']);
+    expect(groupRows(x, kinds, ctx, { ...all, sorting: true }, 'where', rows)[0]!.rows.map((i) => i.name)).toEqual(['Bucket', 'Anvil']);
+  });
+
   it('writes a row as a line of text', () => {
     expect(line(ix, get('scarf'))).toBe('- Scarves (3, Flat › Hall cupboard › B-01 · Winter clothes, 1.5 lb)');
     expect(line(ix, get('coat'))).toBe('- Wool coat (Flat › Hall cupboard › B-01 · Winter clothes, $60, 4 lb)');

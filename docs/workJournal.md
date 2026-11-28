@@ -2,6 +2,22 @@
 
 Newest first.
 
+## 2026-11-28, about 11:15am PT: the sort view
+
+**Netlify site linked: no** (checked before the push).
+
+- **Built:** start a named sort, a tile for each pile with its count, weight and done count, the sell pile's still-to-sell and received, a budget line for a destination with a limit, a pile picker and done button on each row, group by pile, the pile choice on the add form, the price asked when a thing is marked sold, and finish. Finishing changes no item.
+- The rules were already in `piles.ts`; the screen only calls them. One rule changed: rows are ordered not-done first only in the sort view, not in the inventory while a sort happens to be running. 138 tests.
+- Driven in a headless browser: two destinations (one loaded, one packed), six things through every pile, done and undone, the inventory checked mid-sort, finish, then a second sort at phone width. No console errors.
+- **The name stays Stowage** (the owner, 2026-11-28), with the other projects of that name known.
+- **Not carried over from the page:** its summary of how a pile travels. See the entry below.
+
+### Next
+
+1. A screen for the kinds list, and for a destination that has no place.
+2. Photos on things; then the site adapter, the passphrase and photo reading, once a site is linked.
+3. History screen; then the importer.
+
 ## 2026-11-28, about 10:55am PT: foundations, model, store, first screens
 
 **Netlify site linked: no.** Until one is, a push to `main` deploys nothing.
@@ -42,7 +58,6 @@ Newest first.
 
 - **Two tabs on one device:** each tab checks versions against what it has in memory and reloads when the other announces a change. Two writes to one record in the same few milliseconds from two tabs could both pass. The site adapter must do the check where the data lives (Netlify Blobs has `onlyIfMatch`).
 - **No history screen.** Log rows are written; nothing shows them.
-- **No sort view.** The rules and their tests are there (`piles.ts`); `AppState` passes `sorting: false`.
 
 ### Netlify, read from its docs on 2026-11-28
 

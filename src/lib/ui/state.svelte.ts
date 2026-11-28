@@ -1,8 +1,8 @@
 // What the screens share: the saved list, what is being looked at, and the ways to change it.
 
 import {
-  buildIndex, clashes, groupRows, kindsOf, sortCtx, tally, toCsv, today, visible, listText,
-  type Filter, type GroupBy, type Item, type ItemPatch, type LogNote, type NewItem, type Settings, type Show, type Tally,
+  activeSort, buildIndex, clashes, groupRows, kindsOf, newId, setPile, sortCtx, tally, toCsv, today, toggleDone, visible, listText,
+  type Filter, type GroupBy, type Item, type ItemPatch, type LogNote, type NewItem, type Settings, type Show, type Sort, type Tally,
 } from '../model';
 import { isConflict, type Snapshot, type Store } from '../store';
 
@@ -33,15 +33,24 @@ export class AppState {
   q = $state('');
   show = $state<Show>('have');
   where = $state('');
-  groupBy = $state<GroupBy>(pref.get('group') === 'kind' ? 'kind' : 'where');
+  /** The grouping asked for. "pile" only applies while sorting; see `grouping`. */
+  groupBy = $state<GroupBy>((['where', 'kind', 'pile'] as const).find((g) => g === pref.get('group')) ?? 'where');
   editId = $state<string | null>(null);
+  /** Which view was asked for. Null: the sort view when a sort is running, else the inventory. */
+  view = $state<'inventory' | 'sort' | null>(null);
+  /** Sort view only: the pile being looked at, or "" for all. */
+  pile = $state('');
 
   ix = $derived(buildIndex(this.snap.items));
   kinds = $derived(kindsOf(this.snap.settings));
   ctx = $derived(sortCtx(this.snap.sorts, this.snap.settings));
-  filter = $derived<Filter>({ q: this.q, show: this.show, where: this.where, pile: '', sorting: false });
+  sort = $derived<Sort | null>(activeSort(this.snap.sorts, this.snap.settings));
+  /** Is the sort view showing? Only while a sort is running. */
+  sorting = $derived(!!this.sort && this.view !== 'inventory');
+  grouping = $derived<GroupBy>(this.groupBy === 'pile' && !this.sorting ? 'where' : this.groupBy);
+  filter = $derived<Filter>({ q: this.q, show: this.show, where: this.where, pile: this.sorting ? this.pile : '', sorting: this.sorting });
   rows = $derived(visible(this.ix, this.kinds, this.ctx, this.filter));
-  groups = $derived(groupRows(this.ix, this.kinds, this.ctx, this.filter, this.groupBy, this.rows));
+  groups = $derived(groupRows(this.ix, this.kinds, this.ctx, this.filter, this.grouping, this.rows));
   /** One memo for every weight asked of this index, so a deep list is added up once. */
   private memo = $derived.by(() => {
     void this.ix;
@@ -161,6 +170,53 @@ export class AppState {
       this.say(isConflict(e) ? 'The setup was changed somewhere else. Try that again.' : saveError(e, "That didn't save. Try again."), true);
       return false;
     }
+  }
+
+  setView(v: 'inventory' | 'sort'): void {
+    this.view = v;
+    this.pile = '';
+    this.where = '';
+    this.editId = null;
+  }
+
+  async startSort(name: string): Promise<boolean> {
+    const id = newId('s');
+    try {
+      await this.store.addSort({ id, name: name.trim() || 'Sort', startedAt: new Date().toISOString() });
+      if (!(await this.patchSettings({ activeSort: id }))) return false;
+      this.setView('sort');
+      this.say('');
+      return true;
+    } catch (e) {
+      this.say(saveError(e, "The sort didn't start. Try again."), true);
+      return false;
+    }
+  }
+
+  /** Close the running sort. It changes no item: everything marked done has already taken effect. */
+  async finishSort(): Promise<boolean> {
+    const s = this.sort;
+    if (!s) return false;
+    try {
+      await this.store.patchSort(s.id, { finishedAt: new Date().toISOString() }, { rev: s.rev });
+      if (!(await this.patchSettings({ activeSort: null }))) return false;
+      this.setView('inventory');
+      this.say(`"${s.name}" is finished.`);
+      return true;
+    } catch (e) {
+      this.say(isConflict(e) ? 'The sort was changed somewhere else. Try that again.' : saveError(e, "The sort didn't close. Try again."), true);
+      return false;
+    }
+  }
+
+  async setPile(it: Item, pile: string): Promise<void> {
+    const c = setPile(this.ctx, it, pile);
+    if (c) await this.patch(it, c.patch, c.log ? [c.log] : []);
+  }
+
+  async toggleDone(it: Item): Promise<void> {
+    const c = toggleDone(this.ctx, this.ix, it);
+    if (c && (await this.patch(it, c.patch, c.log ? [c.log] : [])) && c.askPrice) this.editId = it.id;
   }
 
   listText(): string {
