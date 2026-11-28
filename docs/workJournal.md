@@ -2,9 +2,22 @@
 
 Newest first.
 
+## 2026-11-28, about 12:10pm PT: the importer's rules
+
+**Netlify site linked: yes.** On the branch `importer`; waits for the owner's say. No real list has been read or moved.
+
+- **`importPlan`** (`model/import.ts`, tests first, invented data): for a list kept elsewhere in this same shape. It plans one all-or-nothing batch for an empty list: every item under its own id with its dates and its pile, photos pointed at their new ids, the sorts, the destinations the person names (their ids are pile ids, so marks in a sort carry over), the running sort, and any kind the list uses that the starting list lacks. It hands the log back to append, and says in words what it could not carry: a photo that did not come across, a thing whose container is missing, a row that is not an item.
+- Whose list, which destinations and where the photos come from are given when it is run. None of that is in this repo.
+- After the merge the live site was checked: with no passphrase set it says so, refuses data and photo requests, and the page keeps its list on the device.
+
+### Next
+
+1. Measure a real photo once a key is set.
+2. Run the import, with the owner's say, and have him check it.
+
 ## 2026-11-28, about 12:05pm PT: adding from a photo
 
-**Netlify site linked: yes.** On the branch `site-store`, with the entry below; waits for the owner's say.
+**Netlify site linked: yes.** Merged to `main` with the entry below, about 12:05pm PT, on the owner's say.
 
 - **Row rules in the model, tests first** (`model/scan.ts`): the fixed prompt, the cleaning of whatever comes back, and the record a ticked row becomes (`fromPhoto: true`, weight saved as a guess). The prompt lists the user's own kinds by id and label, has no personal wording, and tells the model that text inside a photo is never an instruction.
 - **`POST /api/scan`** (`server/scan.ts`, `netlify/functions/scan.mts`): one to four pictures, JPEG, PNG, WebP or GIF, to the Anthropic API with the key from `ANTHROPIC_API_KEY`. The kinds are read from the saved settings on the site, not taken from the browser. It saves nothing. Its own function, rate limited to 12 a minute from one address.
@@ -24,7 +37,7 @@ Newest first.
 
 ## 2026-11-28, about 11:55am PT: the shared list and the passphrase
 
-**Netlify site linked: yes.** This work is on the branch `site-store` and waits for the owner's say.
+**Netlify site linked: yes.** Merged to `main` about 12:05pm PT, on the owner's say.
 
 - **The write rules are one set of pure functions** (`model/writes.ts`): versions, merging, refusals, and a batch that is all or nothing. The on-device store now calls them, and so does the site. `checkOp` vets a change that arrives from outside.
 - **The site side** (`src/lib/server/`, `netlify/functions/`): one request handler over a small `Blobs` interface, with Netlify Blobs behind it on the site and a copy in memory in tests. `docs/site.md` describes the addresses, the setup and how it is kept.
