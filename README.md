@@ -21,8 +21,7 @@ It is early. I am building it through a move of my own, and this is the first wo
 - **Your own kinds of thing**: rename, add and remove them.
 
 - **One list on every device**, when you host it yourself with a passphrase: see `docs/site.md`.
-
-Not built yet: adding from a photo. It is next.
+- **Add from a photo**, on a hosted copy with your own Anthropic API key: up to four photos, Claude lists what it sees, and you check the rows before anything is saved. Weights and prices from a photo are saved as guesses.
 
 ## Try it
 

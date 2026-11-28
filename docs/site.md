@@ -11,6 +11,7 @@ With no setup Stowage keeps its list in the browser. Deployed to Netlify with a 
    |---|---|
    | `STOWAGE_PASSPHRASE` | What you type to sign in. Make it long: four or more random words. |
    | `STOWAGE_TOKEN` | Optional. A long random string that lets a script read and change the list. Leave it out and there is no such way in. |
+   | `ANTHROPIC_API_KEY` | Optional. An Anthropic API key, for "Add from a photo". Each photo read is billed to this key. Leave it out and the button is not shown. |
 
    Give each a value for the **Production** context only, mark it as a secret, and scope it to Functions if your plan offers scopes. Variables are read when a deploy is made, so deploy again after changing one.
 3. Open the site and sign in.
@@ -44,6 +45,13 @@ One document keeps reads to a single request and makes the check exact. It suits
 - Netlify limits that address to 10 requests a minute from one IP address (`config.rateLimit` in `netlify/functions/session.mts`), then answers 429.
 - A change sent with the cookie must also carry the header `x-stowage: 1`, which another site's page cannot add.
 
+## Adding from a photo
+
+- The page shrinks up to four photos and sends them to `POST /api/scan`. The function sends them to the Anthropic API with a fixed prompt (`scanPrompt` in `src/lib/model/scan.ts`) that lists your own kinds of thing, and asks for rows in a fixed shape.
+- What comes back is cleaned (`cleanRow`) and shown in a review panel. **Nothing is saved until you tick rows and press Add.** A saved row is marked `fromPhoto`, and its weight is saved as a guess.
+- The model is `claude-opus-5-5` at low effort (`src/lib/server/scan.ts`). The key stays on the site; the browser never sees it.
+- Netlify limits that address to 12 requests a minute from one IP address. A function has 60 seconds in all, so the call gives up at 50.
+
 ## For scripts
 
 Send `Authorization: Bearer <STOWAGE_TOKEN>`.
@@ -56,6 +64,7 @@ Send `Authorization: Bearer <STOWAGE_TOKEN>`.
 | `POST /api/log` | Append a row: `{itemId, name, what, from?, to?, note?, sortId?, at?}`. |
 | `POST /api/photos` | The picture as the body, with its `Content-Type`. Answers `{id}`. |
 | `GET` / `DELETE /api/photos/<id>` | Read or delete one. |
+| `POST /api/scan` | `{"images": [{"type": "image/jpeg", "data": "<base64>"}]}`, 1 to 4. Answers `{rows, model, usage}`. Saves nothing. |
 
 A change is one of:
 

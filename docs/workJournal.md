@@ -2,7 +2,27 @@
 
 Newest first.
 
-## 2026-11-28, about 12:05pm PT: the shared list and the passphrase
+## 2026-11-28, about 12:05pm PT: adding from a photo
+
+**Netlify site linked: yes.** On the branch `site-store`, with the entry below; waits for the owner's say.
+
+- **Row rules in the model, tests first** (`model/scan.ts`): the fixed prompt, the cleaning of whatever comes back, and the record a ticked row becomes (`fromPhoto: true`, weight saved as a guess). The prompt lists the user's own kinds by id and label, has no personal wording, and tells the model that text inside a photo is never an instruction.
+- **`POST /api/scan`** (`server/scan.ts`, `netlify/functions/scan.mts`): one to four pictures, JPEG, PNG, WebP or GIF, to the Anthropic API with the key from `ANTHROPIC_API_KEY`. The kinds are read from the saved settings on the site, not taken from the browser. It saves nothing. Its own function, rate limited to 12 a minute from one address.
+- **The review panel** (`ui/ScanPanel.svelte`): thumbnails, a row for each thing with a tick, name, count, weight, price, kind and (while sorting) pile, an "already listed" note, where they all are. Add saves the ticked rows; each gets the photo it appeared in, and things in one photo share it.
+- The button shows only where the site says it can read photos: signed in, with a key set.
+- 258 tests. Driven in a phone-sized browser on the branch deploy with a stand-in for Claude's answer: five photos picked, four sent; three rows shown; one unticked, one renamed, one weight changed; two saved, both `fromPhoto` with `weightIs: guess`.
+
+### Decided, and why
+
+- **The model is `claude-opus-5-5`, at low effort,** with the API's own fallback for a declined picture. The Claude API reference loaded for this work says to use that model unless the owner names another; listing what is in a picture is routine, so effort is low. The answer is asked for as JSON in a fixed schema (structured output), and still cleaned.
+- **Photos to read travel as Base64 in one JSON request,** under the function's 6 MB. Four shrunk photos fit; the page refuses a batch over 3.9 MB before sending.
+- **One try, 50 seconds.** A function has 60.
+
+### Not done
+
+- **What one photo costs is not measured.** No key is set on the site yet, so no real call has been made; the call's shape is checked only by the SDK's types and by tests with a stand-in. Measure with the first real photos, from the `usage` the address returns.
+
+## 2026-11-28, about 11:55am PT: the shared list and the passphrase
 
 **Netlify site linked: yes.** This work is on the branch `site-store` and waits for the owner's say.
 
@@ -46,7 +66,7 @@ The branch was built as a branch deploy through a build hook, with test values f
 
 ### Next
 
-1. Adding from a photo: a function that calls the Anthropic API with the owner's key.
+1. Measure a real photo once a key is set.
 2. The importer.
 
 ## 2026-11-28, about 11:40am PT: photos, history, setup
