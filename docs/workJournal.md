@@ -2,6 +2,29 @@
 
 Newest first.
 
+## 2026-11-28, about 12:30pm PT: a real photo measured, the importer used
+
+**Netlify site linked: yes.** Merged to `main` on the owner's say, with the two entries' work below it.
+
+- **The real call to Claude works.** Three stock pictures of household things, one a request, to `POST /api/scan` on the live site. No fix was needed.
+
+  | Picture | Time | Tokens in | Tokens out | Cost |
+  |---|---|---|---|---|
+  | 1600 by 1200, 1 row | 5.8 s | 3,751 | 131 | $0.018 |
+  | 1600 by 1200, 3 rows | 4.5 s | 3,751 | 304 | $0.021 |
+  | 1280 by 960, 3 rows | 4.1 s | 2,867 | 274 | $0.017 |
+
+- **About 2 cents a photo** at `claude-opus-5-5`'s $4 a million tokens in and $20 out (the Claude API reference, 2026-11). Most of it is the picture: about 1.5 cents for one shrunk to 1600 px. The time is well inside the function's 60 seconds. The rows were right, and the fallback was not needed.
+- **`importPlan` was used once on a real list,** run from outside this repo against the live site: photos uploaded, one batch, then a field-by-field comparison with the source and a byte-for-byte comparison of every photo. Nothing differed and the plan had no notes.
+
+### Known limits
+
+- `importPlan` carries only the settings Stowage has. A settings field the other list kept and Stowage does not is dropped without a note.
+
+### Next
+
+1. Offline use.
+
 ## 2026-11-28, about 12:10pm PT: the importer's rules
 
 **Netlify site linked: yes.** On the branch `importer`; waits for the owner's say. No real list has been read or moved.
