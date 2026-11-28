@@ -3,9 +3,12 @@
 
 import { newId } from '../model/format';
 import type { LogEntry } from '../model/types';
+import { kindsOf } from '../model/kinds';
+import { cleanRows, MAX_SCAN_PHOTOS, scanPrompt } from '../model/scan';
 import { applyWrites, checkOp, emptyDoc, type Doc, type WriteOp } from '../model/writes';
 import { checkSession, COOKIE, readCookie, same, SESSION_DAYS, sessionCookie, signSession } from './auth';
 import type { Blobs } from './blobs';
+import { ScanError, type Ask, type ScanImage } from './scan';
 
 export interface ApiEnv {
   /** What a person types to sign in. Not set: every request is refused. */
@@ -19,14 +22,17 @@ export interface ApiDeps {
   /** Read on each request, so a changed variable is picked up. */
   env: () => ApiEnv;
   now?: () => Date;
-  /** More routes, for signed-in callers only. Return null to pass. */
-  extra?: (req: Request, path: string) => Promise<Response | null>;
+  /** How to read photos. Not given: this site does not read photos. */
+  ask?: Ask;
 }
 
 const DOC = 'doc.json';
 /** Photos go through a function, whose body limit is 6 MB, less for binary. Shrunk photos are well under this. */
 export const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
 const MAX_JSON_BYTES = 2 * 1024 * 1024;
+/** Photos to read arrive as Base64 inside JSON, all in one request, under the function's 6 MB. */
+const MAX_SCAN_BYTES = 5.5 * 1024 * 1024;
+const SCAN_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif', 'image/avif'];
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -34,9 +40,9 @@ export const json = (body: unknown, status = 200, headers: Record<string, string
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
 const fail = (status: number, code: string, message: string): Response => json({ code, message }, status);
 
-async function readJson(req: Request): Promise<unknown> {
+async function readJson(req: Request, max = MAX_JSON_BYTES): Promise<unknown> {
   const text = await req.text();
-  if (text.length > MAX_JSON_BYTES) throw new Error('too big');
+  if (text.length > max) throw new Error('too big');
   return JSON.parse(text) as unknown;
 }
 
@@ -46,7 +52,7 @@ const TRIES = 12;
 
 const logKey = (at: string): string => `log/${/^\d{4}-\d{2}/.test(at) ? at.slice(0, 7) : '0000-00'}.json`;
 
-export function createApi({ blobs, env, now = () => new Date(), extra }: ApiDeps): (req: Request) => Promise<Response> {
+export function createApi({ blobs, env, now = () => new Date(), ask }: ApiDeps): (req: Request) => Promise<Response> {
   async function readDoc(): Promise<{ doc: Doc; etag: string | null }> {
     const got = await blobs.get(DOC);
     return got ? { doc: JSON.parse(got.text) as Doc, etag: got.etag } : { doc: emptyDoc(), etag: null };
@@ -61,7 +67,7 @@ export function createApi({ blobs, env, now = () => new Date(), extra }: ApiDeps
   }
 
   async function session(req: Request, e: ApiEnv): Promise<Response> {
-    if (req.method === 'GET') return json({ configured: !!e.passphrase, signedIn: !!e.passphrase && !!(await caller(req, e)) });
+    if (req.method === 'GET') return json({ configured: !!e.passphrase, signedIn: !!e.passphrase && !!(await caller(req, e)), scan: !!e.passphrase && !!ask });
     if (req.method === 'DELETE') return new Response(null, { status: 204, headers: { 'set-cookie': sessionCookie('') } });
     if (req.method !== 'POST') return fail(405, 'method', 'Not that way.');
     if (!e.passphrase) return fail(503, 'not_configured', 'No passphrase is set on this site.');
@@ -175,6 +181,32 @@ export function createApi({ blobs, env, now = () => new Date(), extra }: ApiDeps
     return fail(405, 'method', 'Not that way.');
   }
 
+  /** Photos in, suggested rows out. Nothing is saved here. */
+  async function scan(req: Request): Promise<Response> {
+    if (req.method !== 'POST') return fail(405, 'method', 'Not that way.');
+    if (!ask) return fail(503, 'no_key', 'This site is not set up to read photos.');
+    let images: unknown;
+    try {
+      images = ((await readJson(req, MAX_SCAN_BYTES)) as { images?: unknown }).images;
+    } catch {
+      return fail(413, 'too_big', 'Those photos are too big to send together. Try fewer.');
+    }
+    if (!Array.isArray(images) || !images.length || images.length > MAX_SCAN_PHOTOS) return fail(400, 'bad_request', `Send 1 to ${MAX_SCAN_PHOTOS} photos.`);
+    for (const i of images as Partial<ScanImage>[]) {
+      if (!i || !SCAN_TYPES.includes(i.type ?? '') || typeof i.data !== 'string' || !/^[A-Za-z0-9+/]+=*$/.test(i.data)) {
+        return fail(415, 'image_rejected', 'Send JPEG, PNG, WebP or GIF pictures.');
+      }
+    }
+    const kinds = kindsOf((await readDoc()).doc.settings);
+    try {
+      const got = await ask(images as ScanImage[], scanPrompt(images.length, kinds));
+      return json({ rows: cleanRows(got.out, images.length, kinds), model: got.model, usage: got.usage });
+    } catch (e) {
+      if (e instanceof ScanError) return fail(e.status, e.code, 'The photo could not be read.');
+      throw e;
+    }
+  }
+
   return async function handle(req: Request): Promise<Response> {
     try {
       const url = new URL(req.url);
@@ -191,7 +223,8 @@ export function createApi({ blobs, env, now = () => new Date(), extra }: ApiDeps
       if (path === '/api/log') return await log(req, url);
       if (path === '/api/photos') return await photos(req, undefined);
       if (path.startsWith('/api/photos/')) return await photos(req, path.slice('/api/photos/'.length));
-      return (await extra?.(req, path)) ?? fail(404, 'not_found', 'Nothing here.');
+      if (path === '/api/scan') return await scan(req);
+      return fail(404, 'not_found', 'Nothing here.');
     } catch {
       return fail(500, 'error', 'Something went wrong on the site.');
     }

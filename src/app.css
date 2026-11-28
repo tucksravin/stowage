@@ -151,3 +151,15 @@ input[type="file"] { font: inherit; font-size: 14px; color: var(--ink-muted); ma
 .gate { max-width: 520px; }
 .linkish { background: none; border: 0; padding: 0; font: inherit; color: var(--ink); text-decoration: underline; cursor: pointer; }
 .gate label.f { flex: none; }
+
+/* Adding from a photo. */
+.scan-start { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; margin-bottom: var(--space-4); }
+.scanrow { border-top: 1px solid var(--line); padding-top: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); }
+.scanrow .top-line { display: flex; gap: var(--space-3); align-items: center; }
+.scanrow .top-line input[type="checkbox"] { width: 22px; height: 22px; flex: none; }
+.scanrow .top-line input[type="text"] { flex: 1 1 auto; font-weight: 700; min-width: 0; }
+.scanrow .row, .scanrow .indent { padding-left: 34px; }
+.scanrow.off { opacity: .5; }
+.scan-photos { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.scan-photos img { width: 72px; height: 72px; object-fit: cover; }
+.scan { margin-bottom: var(--space-4); }

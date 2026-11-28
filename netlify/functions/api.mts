@@ -11,4 +11,4 @@ export default async (req: Request, context: Context): Promise<Response> =>
     env: () => ({ passphrase: process.env.STOWAGE_PASSPHRASE, token: process.env.STOWAGE_TOKEN }),
   })(req);
 
-export const config: Config = { path: '/api/*', excludedPath: '/api/session' };
+export const config: Config = { path: '/api/*', excludedPath: ['/api/session', '/api/scan'] };

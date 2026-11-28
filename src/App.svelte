@@ -8,6 +8,7 @@
   import Editor from './lib/ui/Editor.svelte';
   import History from './lib/ui/History.svelte';
   import Photo from './lib/ui/Photo.svelte';
+  import ScanPanel from './lib/ui/ScanPanel.svelte';
   import Setup from './lib/ui/Setup.svelte';
   import type { AppState } from './lib/ui/state.svelte';
   import WhereSelect from './lib/ui/WhereSelect.svelte';
@@ -226,7 +227,7 @@
       {#if goneCount}<p class="payload">{goneCount} {plural(goneCount, 'thing is', 'things are')} gone or lent.</p>{/if}
       {/if}
     </div>
-    <AddForm {app} />
+    <div class="add-col"><ScanPanel {app} /><AddForm {app} /></div>
   </section>
 
   <section aria-label="The list">

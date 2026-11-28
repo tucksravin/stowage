@@ -7,6 +7,7 @@ import { BlobsServer } from '@netlify/blobs/server';
 import { SiteStore, type SiteOpts } from '../store/site';
 import { createApi, type ApiEnv } from './api';
 import type { Blobs } from './blobs';
+import type { Ask } from './scan';
 import { netlifyBlobs } from './netlify';
 
 export const PASS = 'correct horse battery staple';
@@ -26,8 +27,8 @@ export function browser(handle: (req: Request) => Promise<Response>, passphrase 
   };
 }
 
-export function testSite(blobs: Blobs, env: ApiEnv = { passphrase: PASS }) {
-  const handle = createApi({ blobs, env: () => env });
+export function testSite(blobs: Blobs, env: ApiEnv = { passphrase: PASS }, ask?: Ask) {
+  const handle = createApi({ blobs, env: () => env, ask });
   return { handle, store: (opts: SiteOpts = {}) => new SiteStore({ pollMs: 0, fetch: browser(handle), ...opts }) };
 }
 

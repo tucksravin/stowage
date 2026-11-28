@@ -10,3 +10,4 @@ export * from './view';
 export * from './history';
 export * from './writes';
 export * from './mode';
+export * from './scan';

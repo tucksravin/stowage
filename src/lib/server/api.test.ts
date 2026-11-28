@@ -5,6 +5,7 @@ import { createApi, MAX_PHOTO_BYTES } from './api';
 import { checkSession, same, signSession } from './auth';
 import { memoryBlobs, type Blobs } from './blobs';
 import { storeNameFor } from './netlify';
+import { ScanError, type Ask } from './scan';
 import { browser, localNetlifyBlobs, PASS, testSite } from './testing';
 
 const thing = (name: string, over: Partial<NewItem> = {}): NewItem => ({ v: 2, name, type: 'thing', in: null, status: 'have', ...over });
@@ -32,7 +33,7 @@ describe('the site with no passphrase set', () => {
   const handle = createApi({ blobs: memoryBlobs(), env: () => ({ token: 'a-token-that-is-set' }) });
 
   it('says so, and serves nothing, token or not', async () => {
-    expect(await (await handle(at('/api/session'))).json()).toEqual({ configured: false, signedIn: false });
+    expect(await (await handle(at('/api/session'))).json()).toEqual({ configured: false, signedIn: false, scan: false });
     expect((await handle(at('/api/data'))).status).toBe(503);
     expect((await handle(at('/api/data', { headers: { authorization: 'Bearer a-token-that-is-set' } }))).status).toBe(503);
     expect((await handle(at('/api/session', { method: 'POST', body: JSON.stringify({ passphrase: '' }) }))).status).toBe(503);
@@ -46,7 +47,7 @@ describe('the site behind its passphrase', () => {
     for (const [path, method] of [['/api/data', 'GET'], ['/api/data', 'POST'], ['/api/log', 'GET'], ['/api/photos', 'POST'], ['/api/photos/p1', 'GET'], ['/api/anything', 'GET']] as const) {
       expect((await handle(at(path, { method }))).status, `${method} ${path}`).toBe(401);
     }
-    expect(await (await handle(at('/api/session'))).json()).toEqual({ configured: true, signedIn: false });
+    expect(await (await handle(at('/api/session'))).json()).toEqual({ configured: true, signedIn: false, scan: false });
   });
 
   it('refuses a wrong passphrase and a made-up cookie', async () => {
@@ -66,7 +67,7 @@ describe('the site behind its passphrase', () => {
     expect(cookie).toMatch(/Secure/);
     expect(cookie).toMatch(/SameSite=Strict/);
     const mine = cookie.split(';')[0]!;
-    expect(await (await handle(at('/api/session', { headers: { cookie: mine } }))).json()).toEqual({ configured: true, signedIn: true });
+    expect(await (await handle(at('/api/session', { headers: { cookie: mine } }))).json()).toEqual({ configured: true, signedIn: true, scan: false });
     expect((await handle(at('/api/data', { headers: { cookie: mine } }))).status).toBe(200);
   });
 
@@ -228,5 +229,75 @@ describe('which store a deploy uses', () => {
   it('is the real one only for the published site', () => {
     expect(storeNameFor('production')).toBe('stowage');
     for (const c of ['deploy-preview', 'branch-deploy', 'dev', '', undefined]) expect(storeNameFor(c)).toBe('stowage-test');
+  });
+});
+
+describe('reading photos', () => {
+  const img = { type: 'image/jpeg', data: 'AAAA' };
+  const row = { name: 'Blue kettle', type: 'thing', kind: 'kitchen', qty: 1, unit: 'each', lbEach: 2.2, sellsForUsd: 8, notes: '', photo: 1 };
+  const post = (web: ReturnType<typeof browser>, body: unknown) => web('/api/scan', { method: 'POST', body: JSON.stringify(body), headers: { 'x-stowage': '1' } });
+
+  it('is refused without signing in, and says so when the site has no key', async () => {
+    const asked: unknown[] = [];
+    const ask: Ask = async (images) => (asked.push(images), { out: { rows: [] }, model: 'm', usage: { inputTokens: 0, outputTokens: 0 } });
+    const { handle } = testSite(memoryBlobs(), { passphrase: PASS }, ask);
+    expect((await handle(at('/api/scan', { method: 'POST', body: JSON.stringify({ images: [img] }) }))).status).toBe(401);
+    expect(asked).toEqual([]);
+    const none = browser(testSite(memoryBlobs()).handle);
+    const res = await post(none, { images: [img] });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: 'no_key' });
+  });
+
+  it('tells the page whether photos can be read', async () => {
+    const ask: Ask = async () => ({ out: [], model: 'm', usage: { inputTokens: 0, outputTokens: 0 } });
+    expect(await (await testSite(memoryBlobs(), { passphrase: PASS }, ask).handle(at('/api/session'))).json()).toMatchObject({ scan: true });
+    expect(await (await createApi({ blobs: memoryBlobs(), env: () => ({}), ask }).call(null, at('/api/session'))).json()).toMatchObject({ scan: false });
+  });
+
+  it('sends the fixed prompt with the user’s own kinds, and cleans what comes back', async () => {
+    let seen = '';
+    const ask: Ask = async (images, prompt) => {
+      seen = prompt;
+      return { out: { rows: [row, { ...row, name: '', kind: 'x' }, { ...row, name: 'Mug', kind: 'not-a-kind', lbEach: -4, photo: 9 }] }, model: 'the-model', usage: { inputTokens: 1200, outputTokens: 80 } };
+    };
+    const site = testSite(memoryBlobs(), { passphrase: PASS }, ask);
+    const s = site.store();
+    await s.open();
+    await s.patchSettings({ kinds: [{ id: 'kitchen', label: 'Kitchen things' }] });
+    const res = await post(browser(site.handle), { images: [img, img] });
+    expect(res.status).toBe(200);
+    expect(seen).toContain('The 2 images are photos');
+    expect(seen).toContain('kitchen (Kitchen things)');
+    expect(await res.json()).toEqual({
+      rows: [
+        { on: true, name: 'Blue kettle', type: 'thing', kind: 'kitchen', qty: 1, unit: '', lbEach: 2.2, sells: 8, notes: '', photo: 0 },
+        { on: true, name: 'Mug', type: 'thing', kind: '', qty: 1, unit: '', lbEach: null, sells: 8, notes: '', photo: 0 },
+      ],
+      model: 'the-model',
+      usage: { inputTokens: 1200, outputTokens: 80 },
+    });
+    expect(s.snapshot().items).toEqual([]);
+    await s.refresh();
+    expect(s.snapshot().items).toEqual([]);
+  });
+
+  it('takes one to four pictures of a kind Claude reads, and nothing else', async () => {
+    const ask: Ask = async () => ({ out: [], model: 'm', usage: { inputTokens: 0, outputTokens: 0 } });
+    const web = browser(testSite(memoryBlobs(), { passphrase: PASS }, ask).handle);
+    expect((await post(web, { images: [] })).status).toBe(400);
+    expect((await post(web, { images: [img, img, img, img, img] })).status).toBe(400);
+    expect((await post(web, { images: [{ type: 'image/heic', data: 'AAAA' }] })).status).toBe(415);
+    expect((await post(web, { images: [{ type: 'image/jpeg', data: 'not base64!' }] })).status).toBe(415);
+    expect((await post(web, { images: [img, img, img, img] })).status).toBe(200);
+  });
+
+  it('passes on why a photo could not be read', async () => {
+    const ask: Ask = async () => {
+      throw new ScanError('refused', 422);
+    };
+    const res = await post(browser(testSite(memoryBlobs(), { passphrase: PASS }, ask).handle), { images: [img] });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: 'refused' });
   });
 });

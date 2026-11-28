@@ -6,6 +6,7 @@ import {
 } from '../model';
 import { isConflict, type Snapshot, type Store } from '../store';
 import { shrink } from './photos';
+import type { ScanResult } from './scan';
 
 export const pref = {
   get(k: string): string | null {
@@ -23,6 +24,12 @@ export const pref = {
     }
   },
 };
+
+export interface Session {
+  signOut?: () => void;
+  useSite?: () => void;
+  scan?: (blobs: Blob[], signal?: AbortSignal) => Promise<ScanResult>;
+}
 
 export type View = 'inventory' | 'sort' | 'history' | 'setup';
 
@@ -64,9 +71,9 @@ export class AppState {
 
   /**
    * `signOut`: leave the shared list. `useSite`: go to the shared list from a list kept on this device.
-   * Each is there only when it applies.
+   * `scan`: read photos into suggested rows. Each is there only when it applies.
    */
-  constructor(readonly store: Store, readonly session: { signOut?: () => void; useSite?: () => void } = {}) {}
+  constructor(readonly store: Store, readonly session: Session = {}) {}
 
   get settings(): Settings {
     return this.snap.settings;

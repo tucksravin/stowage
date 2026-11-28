@@ -2,6 +2,7 @@
 import type { Config, Context } from '@netlify/functions';
 import { createApi } from '../../src/lib/server/api';
 import { netlifyBlobs, storeNameFor } from '../../src/lib/server/netlify';
+import type { Ask } from '../../src/lib/server/scan';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -9,7 +10,13 @@ export default async (req: Request, context: Context): Promise<Response> =>
   createApi({
     blobs: netlifyBlobs(storeNameFor(context.deploy?.context)),
     env: () => ({ passphrase: process.env.STOWAGE_PASSPHRASE, token: process.env.STOWAGE_TOKEN }),
+    // Only so the page can be told whether photos can be read here. This function never reads one.
+    ask: process.env.ANTHROPIC_API_KEY ? notHere : undefined,
   })(req);
+
+const notHere: Ask = async () => {
+  throw new Error('Photos are read by the scan function.');
+};
 
 export const config: Config = {
   path: '/api/session',

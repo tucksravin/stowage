@@ -3,6 +3,7 @@
   import { pickMode, readProbe, type Mode, type Probe } from '../model';
   import { deviceStore, siteStore } from '../store';
   import App from '../../App.svelte';
+  import { scanPhotos } from './scan';
   import { AppState, pref } from './state.svelte';
 
   let mode = $state<Mode | 'checking'>('checking');
@@ -13,10 +14,14 @@
 
   const memory = () => ({ usedSite: pref.get('usedSite') === '1', choseDevice: pref.get('mode') === 'device' });
 
+  /** Whether this site can read photos, as it last said. */
+  let canScan = false;
+
   async function probe(): Promise<Probe> {
     try {
       const res = await fetch('/api/session', { credentials: 'same-origin', headers: { accept: 'application/json' } });
       const body: unknown = (res.headers.get('content-type') ?? '').includes('json') ? await res.json().catch(() => null) : null;
+      canScan = (body as { scan?: unknown } | null)?.scan === true;
       return readProbe(res.status, body);
     } catch {
       return 'unreachable';
@@ -29,7 +34,7 @@
     const m = pickMode(p, memory());
     if (m === 'site') {
       pref.set('usedSite', '1');
-      app = new AppState(siteStore({ onSignedOut: () => void signedOut() }), { signOut });
+      app = new AppState(siteStore({ onSignedOut: () => void signedOut() }), { signOut, ...(canScan ? { scan: scanPhotos } : {}) });
     } else if (m === 'device') {
       // Offer the way back to the shared list only where there is one.
       app = new AppState(deviceStore(), p === 'none' ? {} : { useSite });
