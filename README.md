@@ -1,1 +1,52 @@
-# stowage
+<img src="public/brand/logos/mark-auto.svg" alt="Incidental Fox" height="56">
+
+# Stowage
+
+An inventory of everything you own: where it is, what it weighs, and what to keep.
+
+Stowage is for the moment you have to fit a household into something smaller: a van, a boat, a storage unit, a new flat. You write down what you have, put each thing in a place or a numbered box, and see what it all weighs against what you can carry.
+
+It is early. I am building it through a move of my own, and this is the first working piece.
+
+## What it does now
+
+- **Things, parts, boxes and places are one kind of record**, each inside another. Where a thing is comes from following that chain, so moving a box moves what is in it.
+- **Add by hand.** Where and kind stay set for the next one, and it tells you when a similar name is already listed.
+- **Find, group and filter**: by name, note, kind or box; by where it is or by kind; things you have, or things gone and lent.
+- **Weight as a budget.** A weight for one of each thing, marked weighed or a guess. A packed box can carry its own weighed total. Unweighed things are counted, never treated as zero. Give a place a limit and Stowage shows what is in it against that limit.
+- **Parts that run down**: counts with plus and minus, a unit, a running-low mark, and a split that moves part of a count elsewhere.
+- **A history** of moves, sales and count changes, and a copy of everything as CSV.
+
+Not built yet: the sort view (piles for a move), photos, adding from a photo, a shared list across phone and laptop, and a screen for the history. They are next, roughly in that order.
+
+## Try it
+
+```sh
+npm install
+npm run dev
+```
+
+With no setup, the list is kept on your device, in the browser's own storage. Nothing is sent anywhere. Clearing the browser's data clears the list, so save a CSV copy now and then.
+
+## Work on it
+
+```sh
+npm test         # the unit tests
+npm run check    # types
+npm run build    # the site, into dist/
+```
+
+- `src/lib/model/` holds the data shape and every rule as pure functions, with tests beside them. Start here.
+- `src/lib/store/` is the one interface the screens use for saved data, and the adapter that keeps it on the device.
+- `src/lib/ui/` and `src/App.svelte` are the screens, in Svelte 5.
+- `docs/data.md` describes the saved records.
+
+## Name
+
+Stowage is the word for how things are packed for a voyage. There are unrelated software projects with the same name, all of them object-storage tools; this is not one of them and is not published to npm.
+
+## Licence
+
+MIT; see `LICENSE`. The typefaces in `public/brand/fonts/` are under the SIL Open Font License; see `public/brand/licenses/`. The mark and the look are Incidental Fox Productions' own: if you run a copy for other people, give it your own.
+
+<sub>an Incidental Fox production</sub>
