@@ -1,0 +1,4 @@
+# Build settings only. The site, its passphrase and its API key are set up on Netlify, not here.
+[build]
+  command = "npm run build"
+  publish = "dist"

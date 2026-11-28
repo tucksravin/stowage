@@ -1,0 +1,128 @@
+/* Incidental Fox Productions. Generated from tokens.json by build/tokens.py; edit the JSON, not this file. */
+
+/* Slate is the default. Chalk applies when the system asks for it, or when data-theme="light" is set. */
+:root, [data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #2d333b;
+  --surface: #383f48;
+  --sunken: #252a31;
+  --line: #465059;
+  --line-strong: #8793a0;
+  --ink: #ffffff;
+  --ink-muted: #acb9c5;
+  --mist: #a3cbeb;
+  --on-ink: #2d333b;
+  --heather: #a28dfa;
+  --dusk: #7db0f5;
+  --signal: #60dff4;
+  --brass: #cdad68;
+  --brass-fill: #cdad68;
+  --on-brass: #2d333b;
+  --ok: #62beb1;
+  --warn: #f7a974;
+  --danger: #ff8f9f;
+  --slate: #2d333b;
+  --chalk: #ffffff;
+  --brass-bright: #cdad68;
+  --brass-deep: #7c500f;
+  --lichen: #499c91;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --ground: #eef1f4;
+    --surface: #fafbfc;
+    --sunken: #dfe4ea;
+    --line: #c8d0d8;
+    --line-strong: #6b7682;
+    --ink: #2d333b;
+    --ink-muted: #4d5863;
+    --mist: #365974;
+    --on-ink: #fafbfc;
+    --heather: #5c49a0;
+    --dusk: #17559b;
+    --signal: #00687e;
+    --brass: #7c500f;
+    --brass-fill: #cdad68;
+    --on-brass: #2d333b;
+    --ok: #026359;
+    --warn: #a24112;
+    --danger: #9d113b;
+    --slate: #2d333b;
+    --chalk: #ffffff;
+    --brass-bright: #cdad68;
+    --brass-deep: #7c500f;
+    --lichen: #499c91;
+  }
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --ground: #eef1f4;
+  --surface: #fafbfc;
+  --sunken: #dfe4ea;
+  --line: #c8d0d8;
+  --line-strong: #6b7682;
+  --ink: #2d333b;
+  --ink-muted: #4d5863;
+  --mist: #365974;
+  --on-ink: #fafbfc;
+  --heather: #5c49a0;
+  --dusk: #17559b;
+  --signal: #00687e;
+  --brass: #7c500f;
+  --brass-fill: #cdad68;
+  --on-brass: #2d333b;
+  --ok: #026359;
+  --warn: #a24112;
+  --danger: #9d113b;
+  --slate: #2d333b;
+  --chalk: #ffffff;
+  --brass-bright: #cdad68;
+  --brass-deep: #7c500f;
+  --lichen: #499c91;
+}
+
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-24: 96px;
+  --radius-sharp: 0px;
+  --radius-eased: 3px;
+  --radius-icon: 22%;
+  --font-display: "Petrona", "Iowan Old Style", Georgia, "Times New Roman", serif;
+  --font-text: "Fantasque Sans Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+.display-xl { font-family: var(--font-display); font-size: 72px; line-height: 1.02; font-weight: 300; letter-spacing: -0.012em; }
+.display { font-family: var(--font-display); font-size: 54px; line-height: 1.04; font-weight: 300; letter-spacing: -0.01em; }
+.title { font-family: var(--font-display); font-size: 38px; line-height: 1.1; font-weight: 300; letter-spacing: -0.005em; }
+.heading { font-family: var(--font-display); font-size: 28px; line-height: 1.15; font-weight: 500; }
+.subheading { font-family: var(--font-display); font-size: 21px; line-height: 1.25; font-weight: 600; }
+.lead { font-family: var(--font-text); font-size: 19px; line-height: 1.5; font-weight: 400; }
+.body { font-family: var(--font-text); font-size: 16.5px; line-height: 1.55; font-weight: 400; }
+.small { font-family: var(--font-text); font-size: 14px; line-height: 1.5; font-weight: 400; }
+.note { font-family: var(--font-text); font-size: 16.5px; line-height: 1.55; font-weight: 400; font-style: italic; }
+.ui { font-family: var(--font-text); font-size: 15px; line-height: 1.25; font-weight: 700; }
+.slug { font-family: var(--font-text); font-size: 12px; line-height: 1.3; font-weight: 400; letter-spacing: 0.14em; text-transform: uppercase; }
+.code { font-family: var(--font-text); font-size: 14px; line-height: 1.55; font-weight: 400; }
+
+/* Fantasque Sans Mono joins pairs such as -> and != into single signs. That is off in the font faces below, so
+   text and code show the characters as typed. .plain-k swaps its looped k for a plain one, for long reading. */
+.plain-k { font-feature-settings: "calt" 0, "ss01" 1; }
+/* Rules the type classes cannot carry: controls do not wrap, and fields are never bold. */
+.ui { white-space: nowrap; }
+input, textarea, select { font-family: var(--font-text); font-weight: 400; }
+.body, .lead { max-width: 66ch; }
+
+@font-face { font-family: "Petrona"; src: url("fonts/Petrona-latin.woff2") format("woff2"); font-weight: 200 800; font-style: normal; font-display: swap; }
+@font-face { font-family: "Petrona"; src: url("fonts/Petrona-Italic-latin.woff2") format("woff2"); font-weight: 200 800; font-style: italic; font-display: swap; }
+@font-face { font-family: "Fantasque Sans Mono"; src: url("fonts/FantasqueSansMono-Regular-latin.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; font-feature-settings: "calt" 0; }
+@font-face { font-family: "Fantasque Sans Mono"; src: url("fonts/FantasqueSansMono-Italic-latin.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; font-feature-settings: "calt" 0; }
+@font-face { font-family: "Fantasque Sans Mono"; src: url("fonts/FantasqueSansMono-Bold-latin.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; font-feature-settings: "calt" 0; }
+@font-face { font-family: "Fantasque Sans Mono"; src: url("fonts/FantasqueSansMono-BoldItalic-latin.woff2") format("woff2"); font-weight: 700; font-style: italic; font-display: swap; font-feature-settings: "calt" 0; }
