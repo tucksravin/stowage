@@ -2,6 +2,53 @@
 
 Newest first.
 
+## 2026-11-28, about 12:05pm PT: the shared list and the passphrase
+
+**Netlify site linked: yes.** This work is on the branch `site-store` and waits for the owner's say.
+
+- **The write rules are one set of pure functions** (`model/writes.ts`): versions, merging, refusals, and a batch that is all or nothing. The on-device store now calls them, and so does the site. `checkOp` vets a change that arrives from outside.
+- **The site side** (`src/lib/server/`, `netlify/functions/`): one request handler over a small `Blobs` interface, with Netlify Blobs behind it on the site and a copy in memory in tests. `docs/site.md` describes the addresses, the setup and how it is kept.
+- **The site adapter** (`store/site.ts`) passes the same shared tests as the memory and device adapters, twice: over the memory copy, and over Netlify's own local Blobs server through Netlify's client.
+- **The passphrase:** `STOWAGE_PASSPHRASE` is exchanged for a 90-day session cookie (`HttpOnly`, `Secure`, `SameSite=Strict`), a signed expiry with nothing stored. With the variable not set, every address answers 503 and nothing is read or written. `STOWAGE_TOKEN`, optional, lets a script in with a bearer header. Netlify's code-based rate limit is on the sign-in function: 10 requests a minute from one address.
+- **The app picks where the list lives** by asking its own site (`model/mode.ts`, `ui/Gate.svelte`): the device when the site has no passphrase or no site side; the shared list when signed in; a sign-in screen otherwise, with "Try it on this device instead". A line at the top says which list is showing.
+- 238 tests, plus 2 that run only on the memory copy (see below).
+
+### Decided, and why
+
+- **One document for the records, not a blob each.** The brief's shape kept a version on each record, and it still does (`rev`). But the check has to happen where the data lives, and Netlify Blobs can only make a save conditional on one key. With one document, the function reads it, applies the rules and saves with `onlyIfMatch`; a refused save means someone else saved, and it starts again from theirs. That makes the `rev` check exact, makes a batch atomic (the importer will want that), loads the whole list in one request, and makes "has anything changed?" a single tag to compare. The cost is rewriting the document on each change, and a ceiling: a function's response is limited to 6 MB, which is several thousand items. Netlify's own agent notes advise against read-modify-write on Blobs "even with `onlyIfMatch` retries"; the test below is why it is used anyway, for a list a household writes to a few times a minute at most.
+- **Hearing of changes from another device: polling.** Every 20 seconds while the page shows, and when it comes back into view, the page asks for the document with the tag it holds; the site answers "not modified" unless something changed (about 0.2 s). A device also catches up whenever it saves. Each poll is one function request: a page open four hours a day is about 22,000 a month against the plan's 125,000 a site.
+- **The session is stateless,** signed with a key derived from the passphrase, so there is no session table to keep and changing the passphrase signs everyone out.
+- **A named Blobs store is shared by every deploy of a site,** previews and branch deploys included (Netlify's docs say so). So only a deploy whose context is `production` uses the store `stowage`; every other deploy uses `stowage-test`.
+- **Photos keep the 4 MB limit on the site** (6 MB a request, about 4.5 MB of binary). Only picture types are taken; SVG is not.
+
+### Checked on a branch deploy, against real Netlify Blobs
+
+The branch was built as a branch deploy through a build hook, with test values for the two variables in the branch-deploy context only. The published site was not touched.
+
+- With the passphrase set: no cookie or a wrong token gets 401; a wrong passphrase gets 401; a cookie without the app's header cannot change anything (403).
+- **20 writes sent at once, all pinned to the same version: one saved, 19 refused.** 20 adds of different records at once: all 20 saved (after a random wait between retries was added; before it, 5 of 20 gave up with 503 and none was lost).
+- A photo went up and came back byte for byte; 3.9 MB was accepted in 0.7 s, 4.5 MB refused with 413.
+- Two real browsers, a desktop and a phone size: sign in, add a thing with a photo on one, see it on the other; the first heard of the second's addition 19 seconds later without reloading; sign out; the on-device list is separate.
+- The rate limit answered 429, but not exactly at 10: the test machine sends from several addresses and Netlify says enforcement can lag by 10 seconds.
+
+### Netlify, read from its docs and its API on 2026-11-28
+
+- **The owner's plan is a legacy Pro plan,** not a credit plan (the API reports `legacy-orb-pro`, no credit features): 125,000 function requests a site a month, deploys not charged one by one.
+- Blobs has no price or quota in the docs, on either kind of plan. Still not found.
+- Functions read variables with `process.env`; `Netlify.env.get` is not in the docs. Variable scopes and secret values are on Pro. A changed variable needs a new deploy.
+- `@netlify/blobs` 11.1.12 exports a local server (`@netlify/blobs/server`). Its conditional write is a check and then a write, so it cannot be used to test two writes at one moment.
+
+### Known limits
+
+- No offline use: the shared list needs the site. Planned for later.
+- A photo stored just before a failed save still stays stored with nothing pointing at it.
+- The History page does not refresh by itself when another device adds to the log.
+
+### Next
+
+1. Adding from a photo: a function that calls the Anthropic API with the owner's key.
+2. The importer.
+
 ## 2026-11-28, about 11:40am PT: photos, history, setup
 
 **Netlify site linked: yes.** This work is on the branch `photos-history-kinds` and waits for the owner's say.

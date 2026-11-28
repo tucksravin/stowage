@@ -150,3 +150,4 @@ input[type="file"] { font: inherit; font-size: 14px; color: var(--ink-muted); ma
 /* Signing in, and where the list is kept. */
 .gate { max-width: 520px; }
 .linkish { background: none; border: 0; padding: 0; font: inherit; color: var(--ink); text-decoration: underline; cursor: pointer; }
+.gate label.f { flex: none; }
