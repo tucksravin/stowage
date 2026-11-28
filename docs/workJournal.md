@@ -4,7 +4,7 @@ Newest first.
 
 ## 2026-11-28, about 12:50pm PT: its own icon
 
-**Netlify site linked: yes.** On the branch `icon`; waits for the owner's say.
+**Netlify site linked: yes.** Merged to `main` on the owner's say.
 
 - **The icon is a box, drawn with the same brush as the Incidental Fox mark,** at the owner's asking: six strokes in one ink, with a dab of tape over the lid. Like the mark it gets heavier as it gets smaller, and the smallest is drawn without the tape.
 - Replaced in `public/`: `favicon.svg` (follows the viewer's color scheme), `favicon-32.png`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`. The PNG tiles are chalk on slate, as the kit's are.
