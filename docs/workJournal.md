@@ -4,7 +4,7 @@ Newest first.
 
 ## 2026-12-07, about 1:50pm PT: a merge of its own, and history rows inside the batch
 
-**Netlify site linked: yes.** On the branch `merge-op`; waits for the owner's say. Not deployed, and nothing was read from or written to a real list.
+**Netlify site linked: yes.** Merged to `main` on the owner's say, about 2:10pm PT, as one push. Built on the branch `merge-op`; nothing was read from or written to a real list.
 
 ### What was built
 
@@ -50,7 +50,7 @@ A second reader went through the whole change and found no way for the list to b
 - **The app's own screens still send their history rows one at a time** after a change (`ui/state.svelte.ts`), and drop a row that fails. `batch` is there for them to use; no screen was changed in this work.
 - **There is no merge screen.**
 - **Merges done before this, from outside, are not linked:** their history is still under the deleted ids.
-- **Not checked against real Netlify Blobs.** The site adapter runs against the copy in memory and Netlify's local Blobs server; no branch deploy was made.
+- **Not checked against real Netlify Blobs before the merge.** The site adapter runs against the copy in memory and Netlify's local Blobs server; no branch deploy was made.
 
 ### Next
 
