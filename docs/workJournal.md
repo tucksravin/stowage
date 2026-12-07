@@ -2,6 +2,61 @@
 
 Newest first.
 
+## 2026-12-07, about 1:50pm PT: a merge of its own, and history rows inside the batch
+
+**Netlify site linked: yes.** On the branch `merge-op`; waits for the owner's say. Not deployed, and nothing was read from or written to a real list.
+
+### What was built
+
+- **The merge rule** (`model/merge.ts`, tests first): `mergePlan` takes the record that stays and the records merged into it, and gives back the survivor's patch, the deletes pinned to the versions read, the history notes, and the photos left on no record. It keeps the earliest `createdAt`. `docs/data.md` lists what the record that stays takes from the others.
+- **One change in the batch** (`model/writes.ts`): `mergeItems`. Every record in it must be at the `rev` given, and `rev` is not optional here; if any has changed or gone, the whole batch is refused. A record that still has things in it, or that stands for somewhere things are going, cannot be merged away.
+- **Photos.** The survivor's as they are, then each merged record's in the order named, without repeats. More than a record holds is refused before anything is written, with the list of the ones that would not fit, until the caller names which to keep.
+- **History.** A merge writes a `merged` row on the record that stays for each record taken in, carrying the old id and name. `historyOf` (`model/history.ts`) reads one record's history by following those rows back, so it returns the merged records' earlier rows as well. Both stores and `GET /api/log?itemId=` use it.
+- **History rows travel with the batch.** `POST /api/data` takes `{ops, log}`. A refused batch writes no row. Rows have ids, and a row whose id is in the log is never written again. `POST /api/log` takes one row or `{rows: [...]}`.
+- **`Store.batch(ops, log)`** in every adapter, with shared tests. On the device the changes and their rows are one IndexedDB transaction (`Backing.commit`). The site adapter now sends its single writes through the same path.
+- 371 tests (369 run, 2 only on the memory copy, as before), up from 269. `npm run check` and `npm run build` pass.
+- **Checked in Chromium's own IndexedDB**, through the dev server: a merge with a settings change and a history row in one batch, the same row id sent again inside a later batch (the change was saved and the first row kept), a stale merge refused, and all of it still there after reopening.
+
+### Reviewed before the push
+
+A second reader went through the whole change and found no way for the list to be saved wrong, in part or twice. Five smaller things it found were fixed, each with a test first:
+
+- A record whose `notes` or `name` an earlier change had left as something other than text made every merge of it fail. The rule now reads such a field as empty.
+- A note was dropped when its words appeared anywhere inside a note already kept. It is now dropped only when every line of it is already there word for word.
+- The survivor's mark from an older sort was kept over a pile decided in the running sort. The write now tells the rule which sort is running.
+- A row named twice in one request with two different times was written twice. It is now taken once.
+- On the device, a record that could not be handed to IndexedDB at all left the ones before it in the batch saved. The transaction is now stopped.
+
+### Decided by the owner, 2026-12-07
+
+- **A record holds up to 10 photos, not 5** (`MAX_PHOTOS`). The editor and the add form follow. Past ten, a merge is refused until the ten to keep are named.
+- **Old history is linked by a `merged` row in the log,** not by a field on the record and not by copying rows. The log gains one kind of row; no record gains a field, and no old row is rewritten.
+- **When the list saves and a history save fails,** the site retries each month's log 12 times, then answers 200 with `unlogged`: the rows not written, whole. The store sends them once more itself and hands back what is still unwritten.
+
+### Decided here, and why
+
+- **A merge with things still inside a merged record is refused,** not moved for the caller. The caller moves them with `patchItem` earlier in the same batch, pinned, with its own history rows, so nothing moves that was not read.
+- **Counts are not added up.** One thing listed twice and several of a kind made one count are both merges; only the caller knows which, so it says the count in the merge's `patch`.
+- **A spot is taken only from a record in the same place** as the survivor ends up in, and a weight only together with its `weightIs`.
+- **The history rows of a merge are made by the rule and written by the store,** so a caller cannot forget them. The caller's own rows go in after them.
+- **A merge refused for its photos answers 422** with `why`, `photos` and `over`; the stores throw `MergeError`.
+- **Reading one record's history on the site reads every month of the log,** because the records merged into it can have rows in any month.
+
+### Known limits
+
+- **A photo left out of a merge stays stored, on no record.** Nothing deletes it; the caller may, once it has checked no other record uses it. `mergePlan` says which they are (`dropped`); the write's answer does not.
+- **A history row sent again with a different `at`, in another month, is written a second time.** The site looks for a row's id only in the month the row is filed under. The rows in `unlogged` carry their times, so sending those again as they are is safe.
+- **A later change in the same batch can still point a record at one a merge has just deleted,** as it always could after a plain delete. Nothing checks where `in` points.
+- **The app's own screens still send their history rows one at a time** after a change (`ui/state.svelte.ts`), and drop a row that fails. `batch` is there for them to use; no screen was changed in this work.
+- **There is no merge screen.**
+- **Merges done before this, from outside, are not linked:** their history is still under the deleted ids.
+- **Not checked against real Netlify Blobs.** The site adapter runs against the copy in memory and Netlify's local Blobs server; no branch deploy was made.
+
+### Next
+
+1. A merge screen: pick the record that stays, see `mergePlan`'s result and the photos, choose, confirm.
+2. Move the screens' own writes onto `batch`, so their history rows travel with their changes.
+
 ## 2026-11-28, about 12:50pm PT: its own icon
 
 **Netlify site linked: yes.** Merged to `main` on the owner's say.

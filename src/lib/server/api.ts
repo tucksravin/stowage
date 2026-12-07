@@ -2,10 +2,12 @@
 // It holds no state of its own. Everything is behind the passphrase; with no passphrase set, nothing is served.
 
 import { newId } from '../model/format';
-import type { LogEntry } from '../model/types';
+import { historyOf } from '../model/history';
+import { mergeWhy } from '../model/merge';
+import type { LogEntry, NewLogEntry } from '../model/types';
 import { kindsOf } from '../model/kinds';
 import { cleanRows, MAX_SCAN_PHOTOS, scanPrompt } from '../model/scan';
-import { applyWrites, checkOp, emptyDoc, type Doc, type WriteOp } from '../model/writes';
+import { applyWrites, checkLogRow, checkOp, emptyDoc, type Doc, type WriteOp } from '../model/writes';
 import { checkSession, COOKIE, readCookie, same, SESSION_DAYS, sessionCookie, signSession } from './auth';
 import type { Blobs } from './blobs';
 import { ScanError, type Ask, type ScanImage } from './scan';
@@ -82,6 +84,44 @@ export function createApi({ blobs, env, now = () => new Date(), ask }: ApiDeps):
     return new Response(null, { status: 204, headers: { 'set-cookie': sessionCookie(await signSession(e.passphrase, until)) } });
   }
 
+  /** Give each row its id and its time, unless it brought them. A row named twice in one request is taken once. */
+  function stamp(rows: NewLogEntry[], at: string): LogEntry[] {
+    const seen = new Set<string>();
+    return rows
+      .map((r) => ({ ...r, id: r.id || newId('l'), at: typeof r.at === 'string' && r.at ? r.at : at }))
+      .filter((r) => !seen.has(r.id) && !!seen.add(r.id));
+  }
+
+  /**
+   * Add rows to the log, a month's document at a time. A row whose id is already in its month is left alone, so the same
+   * rows can be sent again safely, as long as each keeps its time: a row is filed by the month of its `at`, and only that
+   * month is looked in. Nothing is thrown: the rows of a month that could not be saved come back in `unlogged`.
+   */
+  async function appendLog(rows: LogEntry[]): Promise<{ log: LogEntry[]; unlogged: LogEntry[]; added: number }> {
+    const months = new Map<string, LogEntry[]>();
+    for (const r of rows) months.set(logKey(r.at), [...(months.get(logKey(r.at)) ?? []), r]);
+    const unlogged = new Set<LogEntry>();
+    let added = 0;
+    for (const [key, group] of months) {
+      let saved = false;
+      try {
+        for (let tries = 0; tries < TRIES && !saved; tries += 1) {
+          if (tries) await backOff(tries);
+          const got = await blobs.get(key);
+          const have = got ? (JSON.parse(got.text) as LogEntry[]) : [];
+          const ids = new Set(have.map((r) => r.id));
+          const fresh = group.filter((r) => !ids.has(r.id) && !!ids.add(r.id));
+          saved = !fresh.length || !!(await blobs.set(key, JSON.stringify([...have, ...fresh]), got?.etag ?? null));
+          if (saved) added += fresh.length;
+        }
+      } catch {
+        // The store failed outright. The list may already be saved, so this is reported, not thrown.
+      }
+      if (!saved) for (const r of group) unlogged.add(r);
+    }
+    return { log: rows.filter((r) => !unlogged.has(r)), unlogged: rows.filter((r) => unlogged.has(r)), added };
+  }
+
   async function data(req: Request): Promise<Response> {
     if (req.method === 'GET') {
       const { doc, etag } = await readDoc();
@@ -91,8 +131,9 @@ export function createApi({ blobs, env, now = () => new Date(), ask }: ApiDeps):
     }
     if (req.method !== 'POST') return fail(405, 'method', 'Not that way.');
     let ops: unknown;
+    let rows: unknown;
     try {
-      ops = ((await readJson(req)) as { ops?: unknown }).ops;
+      ({ ops, log: rows = [] } = (await readJson(req)) as { ops?: unknown; log?: unknown });
     } catch {
       return fail(400, 'bad_request', 'Send {"ops": [...]}.');
     }
@@ -101,15 +142,27 @@ export function createApi({ blobs, env, now = () => new Date(), ask }: ApiDeps):
       const why = checkOp(w);
       if (why) return json({ code: 'bad_request', message: why, at }, 400);
     }
+    if (!Array.isArray(rows) || rows.length > 2000) return fail(400, 'bad_request', '"log" is a list of up to 2000 history rows.');
+    for (const [at, e] of rows.entries()) {
+      const why = checkLogRow(e);
+      if (why) return json({ code: 'bad_request', message: why, at, in: 'log' }, 400);
+    }
     // Read the latest, apply the rules, and save only if nobody saved in between. If somebody did, start again from theirs.
     for (let tries = 0; tries < TRIES; tries += 1) {
       if (tries) await backOff(tries);
       const { doc, etag } = await readDoc();
-      const r = applyWrites(doc, ops as WriteOp[], now().toISOString());
-      if (!r.ok) return json(r, r.code === 'conflict' ? 409 : 404);
-      if (r.doc === doc) return json({ records: r.records, etag: etag ?? '"empty"', was: etag ?? '"empty"' });
-      const saved = await blobs.set(DOC, JSON.stringify(r.doc), etag);
-      if (saved) return json({ records: r.records, etag: saved, was: etag ?? '"empty"' });
+      const at = now().toISOString();
+      const r = applyWrites(doc, ops as WriteOp[], at);
+      if (!r.ok) {
+        if (r.code === 'cannot_merge') return json({ ...r, message: mergeWhy(r) }, 422);
+        return json(r, r.code === 'conflict' ? 409 : 404);
+      }
+      const saved = r.doc === doc ? (etag ?? '"empty"') : await blobs.set(DOC, JSON.stringify(r.doc), etag);
+      if (!saved) continue;
+      // The list is saved. Its history goes in second, to documents of its own, so a row can fail on its own: the answer
+      // is still 200, and `unlogged` hands those rows back whole to be sent again.
+      const { log, unlogged } = await appendLog(stamp([...r.log, ...(rows as NewLogEntry[])], at));
+      return json({ records: r.records, etag: saved, was: etag ?? '"empty"', log, unlogged });
     }
     return fail(503, 'busy', 'Too many changes at once. Try again.');
   }
@@ -122,30 +175,38 @@ export function createApi({ blobs, env, now = () => new Date(), ask }: ApiDeps):
       let rows: LogEntry[] = [];
       for (const key of months) {
         const got = await blobs.get(key);
-        let page = got ? (JSON.parse(got.text) as LogEntry[]) : [];
-        if (itemId) page = page.filter((r) => r.itemId === itemId);
+        const page = got ? (JSON.parse(got.text) as LogEntry[]) : [];
         rows = rows.concat(page.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)));
-        if (rows.length >= limit) break;
+        // One record's history can reach into any month, through the records merged into it, so every month is read.
+        if (!itemId && rows.length >= limit) break;
       }
-      return json(rows.slice(0, limit));
+      return json((itemId ? historyOf(rows, itemId) : rows).slice(0, limit));
     }
     if (req.method !== 'POST') return fail(405, 'method', 'Not that way.');
-    let e: Record<string, unknown>;
+    let e: unknown;
     try {
-      e = (await readJson(req)) as Record<string, unknown>;
+      e = await readJson(req);
     } catch {
       return fail(400, 'bad_request', 'Send a log row.');
     }
-    if (typeof e?.itemId !== 'string' || typeof e.name !== 'string' || typeof e.what !== 'string') return fail(400, 'bad_request', 'A log row needs itemId, name and what.');
-    const full = { ...e, id: newId('l'), at: typeof e.at === 'string' && e.at ? e.at : now().toISOString() } as LogEntry;
-    const key = logKey(full.at);
-    for (let tries = 0; tries < TRIES; tries += 1) {
-      if (tries) await backOff(tries);
-      const got = await blobs.get(key);
-      const rows = got ? (JSON.parse(got.text) as LogEntry[]) : [];
-      if (await blobs.set(key, JSON.stringify([...rows, full]), got?.etag ?? null)) return json(full, 201);
+    // Several rows at once, as when rows a batch could not write are sent again: {"rows": [...]}.
+    const many = (e as { rows?: unknown } | null)?.rows;
+    if (many !== undefined) {
+      if (!Array.isArray(many) || !many.length || many.length > 2000) return fail(400, 'bad_request', 'Send {"rows": [...]}, 1 to 2000 history rows.');
+      for (const [at, row] of many.entries()) {
+        const why = checkLogRow(row);
+        if (why) return json({ code: 'bad_request', message: why, at }, 400);
+      }
+      const { log: written, unlogged } = await appendLog(stamp(many as NewLogEntry[], now().toISOString()));
+      return json({ log: written, unlogged });
     }
-    return fail(503, 'busy', 'Too many changes at once. Try again.');
+    const why = checkLogRow(e);
+    if (why) return fail(400, 'bad_request', why);
+    const [full] = stamp([e as NewLogEntry], now().toISOString());
+    const { unlogged, added } = await appendLog([full!]);
+    if (unlogged.length) return json({ code: 'busy', message: 'The history row was not saved. Send it again.', unlogged }, 503);
+    // 201 when the row was added now; 200 when a row with this id was already there.
+    return json(full, added ? 201 : 200);
   }
 
   async function photos(req: Request, id: string | undefined): Promise<Response> {

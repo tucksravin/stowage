@@ -2,9 +2,10 @@
 // The site checks versions where the records live; this adapter only asks, and keeps a copy to draw from.
 
 import { newId } from '../model/format';
+import type { MergeWhy } from '../model/merge';
 import type { Item, ItemPatch, LogEntry, NewItem, NewLogEntry, Settings, Sort } from '../model/types';
 import type { Doc, Rec, WriteOp } from '../model/writes';
-import { ConflictError, NotFoundError, type Snapshot, type Store, type WriteOpts } from './types';
+import { ConflictError, MergeError, NotFoundError, type BatchDone, type Snapshot, type Store, type WriteOpts } from './types';
 
 export class SignedOutError extends Error {
   readonly code = 'signed_out';
@@ -110,49 +111,86 @@ export class SiteStore implements Store {
     return res;
   }
 
-  /** Send one change. The site applies the rules and answers with the record as saved, or says why not. */
-  private write(w: WriteOp, apply: (rec: Rec | null) => boolean): Promise<Rec | null> {
+  /** Put one saved change into the copy held here. False when it changed nothing. */
+  private take(w: WriteOp, rec: Rec | null): boolean {
+    switch (w.op) {
+      case 'addItem':
+      case 'patchItem':
+        return !!this.items.set(w.id, rec as Item);
+      case 'deleteItem':
+        return this.items.delete(w.id);
+      case 'mergeItems':
+        for (const f of w.from) this.items.delete(f.id);
+        return !!this.items.set(w.id, rec as Item);
+      case 'addSort':
+        return !!this.sorts.set(w.sort.id, rec as Sort);
+      case 'patchSort':
+        return !!this.sorts.set(w.id, rec as Sort);
+      case 'patchSettings':
+        this.settings = rec as Settings;
+        return true;
+    }
+  }
+
+  /**
+   * Send changes and their history rows in one request. The site applies the rules and answers with each record
+   * as saved, or says why not; refused, nothing is saved and no row is written.
+   */
+  batch(ops: WriteOp[], log: NewLogEntry[] = []): Promise<BatchDone> {
     return this.serial(async () => {
-      const res = await this.call('/api/data', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ops: [w] }) });
+      const res = await this.call('/api/data', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(log.length ? { ops, log } : { ops }) });
       const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (res.status === 409) throw new ConflictError(body.collection as 'items', String(body.id), (body.current as Item | null) ?? null);
       if (res.status === 404) throw new NotFoundError(String(body.collection), String(body.id));
+      if (res.status === 422 && body.code === 'cannot_merge') throw new MergeError(body.why as MergeWhy, String(body.id), (body.photos as string[]) ?? [], (body.over as string[]) ?? []);
       if (!res.ok) throw new Error(typeof body.message === 'string' ? body.message : 'The site did not save that.');
-      const rec = (body.records as (Rec | null)[])[0] ?? null;
+      const records = body.records as (Rec | null)[];
       const upToDate = body.was === this.etag;
-      if (apply(rec)) this.publish();
+      if (ops.map((w, n) => this.take(w, records[n] ?? null)).some(Boolean)) this.publish();
       // If someone else saved between our last read and this write, the copy here is missing their change: fetch it.
       if (upToDate) this.etag = String(body.etag);
       else await this.load().catch(() => {});
-      return rec;
+      const done: BatchDone = { records, log: (body.log as LogEntry[]) ?? [], unlogged: (body.unlogged as LogEntry[]) ?? [] };
+      // The list is saved but some history is not: send those rows once more. Their ids keep any row from going in twice.
+      if (done.unlogged.length) {
+        const again = await this.call('/api/log', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rows: done.unlogged }) })
+          .then(async (r) => (r.ok ? ((await r.json()) as Pick<BatchDone, 'log' | 'unlogged'>) : null))
+          .catch(() => null);
+        if (again) {
+          done.log = [...done.log, ...again.log];
+          done.unlogged = again.unlogged;
+        }
+      }
+      return done;
     });
   }
 
+  private async write(w: WriteOp): Promise<Rec | null> {
+    return (await this.batch([w])).records[0] ?? null;
+  }
+
   async addItem(body: NewItem, id: string = newId('i')): Promise<Item> {
-    return (await this.write({ op: 'addItem', id, body }, (r) => !!this.items.set(id, r as Item))) as Item;
+    return (await this.write({ op: 'addItem', id, body })) as Item;
   }
 
   async patchItem(id: string, patch: ItemPatch, opts: WriteOpts = {}): Promise<Item> {
-    return (await this.write({ op: 'patchItem', id, patch, rev: opts.rev }, (r) => !!this.items.set(id, r as Item))) as Item;
+    return (await this.write({ op: 'patchItem', id, patch, rev: opts.rev })) as Item;
   }
 
   async deleteItem(id: string, opts: WriteOpts = {}): Promise<void> {
-    await this.write({ op: 'deleteItem', id, rev: opts.rev }, () => this.items.delete(id));
+    await this.write({ op: 'deleteItem', id, rev: opts.rev });
   }
 
   async addSort(sort: Omit<Sort, 'rev'>): Promise<Sort> {
-    return (await this.write({ op: 'addSort', sort }, (r) => !!this.sorts.set(sort.id, r as Sort))) as Sort;
+    return (await this.write({ op: 'addSort', sort })) as Sort;
   }
 
   async patchSort(id: string, patch: Partial<Omit<Sort, 'id' | 'rev'>>, opts: WriteOpts = {}): Promise<Sort> {
-    return (await this.write({ op: 'patchSort', id, patch, rev: opts.rev }, (r) => !!this.sorts.set(id, r as Sort))) as Sort;
+    return (await this.write({ op: 'patchSort', id, patch, rev: opts.rev })) as Sort;
   }
 
   async patchSettings(patch: Partial<Omit<Settings, 'rev'>>, opts: WriteOpts = {}): Promise<Settings> {
-    return (await this.write({ op: 'patchSettings', patch, rev: opts.rev }, (r) => {
-      this.settings = r as Settings;
-      return true;
-    })) as Settings;
+    return (await this.write({ op: 'patchSettings', patch, rev: opts.rev })) as Settings;
   }
 
   async appendLog(entry: NewLogEntry): Promise<LogEntry> {

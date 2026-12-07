@@ -126,9 +126,10 @@ describe('photos in the editor', () => {
     expect(d.removedPhotos).toEqual(['a']);
   });
 
-  it('keeps at most five', () => {
-    const d = diff(px, withPhotos, { ...draftOf(px, withPhotos), photos: ['a', 'b', 'c', 'd', 'e', 'f'] }, NOW);
-    expect(d.patch.photos).toEqual(['a', 'b', 'c', 'd', 'e']);
+  it('keeps at most ten', () => {
+    const twelve = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l'];
+    const d = diff(px, withPhotos, { ...draftOf(px, withPhotos), photos: twelve }, NOW);
+    expect(d.patch.photos).toEqual(twelve.slice(0, 10));
   });
 });
 

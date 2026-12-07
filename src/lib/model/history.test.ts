@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { settings } from './fixtures';
-import { byDay, logLine } from './history';
+import { byDay, historyOf, logLine } from './history';
 import { addKind, kindCounts, kindsOf, removeKind, renameKind } from './kinds';
 import { pilesOf } from './piles';
 import type { LogEntry } from './types';
@@ -66,5 +66,27 @@ describe('changing the kinds list', () => {
   it('counts how many records use each kind', () => {
     const m = kindCounts([{ category: 'a' }, { category: 'a' }, { category: null }, {}, { category: 'b' }]);
     expect([m.get('a'), m.get('b'), m.get('c')]).toEqual([2, 1, undefined]);
+  });
+});
+
+describe('the history of a record that took others in', () => {
+  const row = (id: string, itemId: string, over: Partial<LogEntry> = {}): LogEntry => ({ id, itemId, name: itemId, what: 'qty', at: '2026-03-01T10:00:00Z', ...over });
+
+  it('says a merge in words', () => {
+    expect(logLine({ what: 'merged', from: 'b', note: 'Blue kettle' }, piles)).toBe('Merged in "Blue kettle"');
+    expect(logLine({ what: 'merged', from: 'b' }, piles)).toBe('Merged in another record');
+  });
+
+  it('is its own rows and the rows of every record merged into it, in the order given', () => {
+    const rows = [row('1', 'a'), row('2', 'b'), row('3', 'c'), row('4', 'a', { what: 'merged', from: 'b', note: 'Blue kettle' }), row('5', 'b', { what: 'moved' })];
+    expect(historyOf(rows, 'a').map((r) => r.id)).toEqual(['1', '2', '4', '5']);
+    expect(historyOf(rows, 'b').map((r) => r.id)).toEqual(['2', '5']);
+    expect(historyOf(rows, 'nope')).toEqual([]);
+  });
+
+  it('follows a merge of a merge, whichever order the rows come in, and stops at a loop', () => {
+    const rows = [row('1', 'c'), row('2', 'b', { what: 'merged', from: 'c' }), row('3', 'a', { what: 'merged', from: 'b' }), row('4', 'c', { what: 'merged', from: 'a' }), row('5', 'd')];
+    expect(historyOf(rows, 'a').map((r) => r.id)).toEqual(['1', '2', '3', '4']);
+    expect(historyOf([...rows].reverse(), 'a').map((r) => r.id)).toEqual(['4', '3', '2', '1']);
   });
 });

@@ -177,7 +177,7 @@ export function diff(ix: Index, it: Item, d: Draft, now: Date = new Date()): Dif
   return { patch, logs, removedPhotos: before.filter((x) => !keep.includes(x)) };
 }
 
-export const MAX_PHOTOS = 5;
+export const MAX_PHOTOS = 10;
 
 /** The places a record may be put in: every box and place, less itself and what it holds. */
 export const mayHold = (ix: Index, it: Item | null, c: Item): boolean =>

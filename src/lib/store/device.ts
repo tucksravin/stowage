@@ -32,14 +32,31 @@ export function deviceBacking(name = 'stowage', idb: IDBFactory = indexedDB): Ba
   const db = (): Promise<IDBDatabase> => (dbp ??= openDb(name, idb));
   const read = async <T>(store: StoreName, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> =>
     done(fn((await db()).transaction(store, 'readonly').objectStore(store)));
-  const write = async (store: StoreName, fn: (s: IDBObjectStore) => IDBRequest): Promise<void> => {
-    const tx = (await db()).transaction(store, 'readwrite');
-    fn(tx.objectStore(store));
+  /** One transaction over the named stores: everything `fn` asks for is saved, or none of it is. */
+  const writeAll = async (stores: StoreName[], fn: (s: (name: StoreName) => IDBObjectStore) => void): Promise<void> => {
+    const tx = (await db()).transaction(stores, 'readwrite');
+    try {
+      fn((name) => tx.objectStore(name));
+    } catch (e) {
+      // Something could not even be handed over. Whatever was handed over before it must not be saved without it.
+      tx.abort();
+      throw e;
+    }
     await new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error ?? new Error('The save was stopped.'));
     });
+  };
+  const write = (store: StoreName, fn: (s: IDBObjectStore) => void): Promise<void> => writeAll([store], (s) => fn(s(store)));
+  /** Add a history row unless one with its id is there. The row already there is not an error, and does not stop the rest. */
+  const addLog = (s: IDBObjectStore, e: LogEntry): void => {
+    const req = s.add(e, e.id);
+    req.onerror = (ev) => {
+      if (req.error?.name !== 'ConstraintError') return;
+      ev.preventDefault();
+      ev.stopPropagation();
+    };
   };
   const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(`stowage:${name}`);
 
@@ -56,7 +73,15 @@ export function deviceBacking(name = 'stowage', idb: IDBFactory = indexedDB): Ba
     deleteItem: (id) => write('items', (s) => s.delete(id)),
     putSort: (x) => write('sorts', (s) => s.put(x, x.id)),
     putSettings: (x) => write('settings', (s) => s.put(x, 'app')),
-    addLog: (e) => write('log', (s) => s.put(e, e.id)),
+    commit: (c) =>
+      writeAll(['items', 'sorts', 'settings', 'log'], (s) => {
+        for (const i of c.items) s('items').put(i, i.id);
+        for (const id of c.deletedItems) s('items').delete(id);
+        for (const x of c.sorts) s('sorts').put(x, x.id);
+        if (c.settings) s('settings').put(c.settings, 'app');
+        for (const e of c.log) addLog(s('log'), e);
+      }),
+    addLog: (e) => write('log', (s) => addLog(s, e)),
     readLog: () => read<LogEntry[]>('log', (s) => s.getAll()),
     putPhoto: (id, blob) => write('photos', (s) => s.put(blob, id)),
     getPhoto: async (id) => (await read<Blob | undefined>('photos', (s) => s.get(id))) ?? null,

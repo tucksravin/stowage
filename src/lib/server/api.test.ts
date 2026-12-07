@@ -154,6 +154,183 @@ describe('the site behind its passphrase', () => {
   });
 });
 
+describe('history rows sent with a batch', () => {
+  const T1 = '2026-01-15T10:00:00Z';
+  const T2 = '2026-02-15T10:00:00Z';
+  type Row = { id: string; itemId: string; what: string; at: string; from?: string };
+  type Done = { records: unknown[]; log: Row[]; unlogged: Row[] };
+
+  /** A site with a kettle listed twice, and a way to make every save of the log fail. */
+  async function site() {
+    const inner = memoryBlobs();
+    const state = { logDown: false, logSaves: 0 };
+    const blobs: Blobs = {
+      ...inner,
+      async set(key, text, was) {
+        if (key.startsWith('log/')) {
+          if (state.logDown) throw new Error('the log store is down');
+          state.logSaves += 1;
+        }
+        return inner.set(key, text, was);
+      },
+    };
+    const web = browser(testSite(blobs).handle);
+    const post = (path: string, body: unknown) => web(path, { method: 'POST', body: JSON.stringify(body), headers: { 'x-stowage': '1' } });
+    const get = async <T>(path: string): Promise<T> => (await (await web(path)).json()) as T;
+    await post('/api/data', { ops: [{ op: 'addItem', id: 'a', body: thing('Kettle') }, { op: 'addItem', id: 'b', body: thing('Blue kettle') }] });
+    return { state, post, get };
+  }
+  const merge = { op: 'mergeItems', id: 'a', rev: 1, from: [{ id: 'b', rev: 1 }] };
+  const moved = { itemId: 'a', name: 'Kettle', what: 'moved', from: 'Flat', to: 'Boat' };
+
+  it('writes them once the list is saved, each with an id and a time, and says so', async () => {
+    const { post, get } = await site();
+    const res = await post('/api/data', { ops: [{ op: 'patchItem', id: 'a', patch: { qty: 2 }, rev: 1 }], log: [{ ...moved, at: T1 }, { itemId: 'a', name: 'Kettle', what: 'qty', from: '1', to: '2', id: 'mine-1' }] });
+    expect(res.status).toBe(200);
+    const done = (await res.json()) as Done;
+    expect(done.unlogged).toEqual([]);
+    expect(done.log.map((r) => [r.what, r.at === T1, !!r.id])).toEqual([['moved', true, true], ['qty', false, true]]);
+    expect(done.log[1]!.id).toBe('mine-1');
+    expect((await get<Row[]>('/api/log')).map((r) => r.id).sort()).toEqual(done.log.map((r) => r.id).sort());
+  });
+
+  it('writes none when the batch is refused, and leaves the list as it was', async () => {
+    const { post, get } = await site();
+    await post('/api/data', { ops: [{ op: 'patchItem', id: 'b', patch: { notes: 'from the phone' } }] });
+    const before = await get<{ items: unknown[] }>('/api/data');
+    const res = await post('/api/data', { ops: [{ op: 'addItem', id: 'lamp', body: thing('Lamp') }, merge], log: [moved] });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'conflict', id: 'b', at: 1 });
+    expect(await get('/api/data')).toEqual(before);
+    expect(await get('/api/log')).toEqual([]);
+  });
+
+  it('refuses a malformed row before anything is written, and says which', async () => {
+    const { post, get } = await site();
+    const res = await post('/api/data', { ops: [{ op: 'patchItem', id: 'a', patch: { qty: 2 }, rev: 1 }], log: [moved, { itemId: 'a', what: 'moved' }] });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ at: 1, in: 'log' });
+    expect((await post('/api/data', { ops: [merge], log: 'rows' })).status).toBe(400);
+    expect((await get<{ items: { rev: number }[] }>('/api/data')).items.map((i) => i.rev)).toEqual([1, 1]);
+    expect(await get('/api/log')).toEqual([]);
+  });
+
+  it('writes a merge’s own history row, and reading the survivor’s history returns the merged record’s earlier rows as well', async () => {
+    const { post, get } = await site();
+    await post('/api/log', { itemId: 'b', name: 'Blue kettle', what: 'moved', from: 'Flat', to: 'Boat', at: T1 });
+    await post('/api/log', { itemId: 'a', name: 'Kettle', what: 'qty', from: '1', to: '2', at: T1 });
+    await post('/api/log', { itemId: 'zzz', name: 'Lamp', what: 'gone', at: T1 });
+    const res = await post('/api/data', { ops: [merge] });
+    expect(res.status).toBe(200);
+    const done = (await res.json()) as Done;
+    expect(done.log).toMatchObject([{ itemId: 'a', name: 'Kettle', what: 'merged', from: 'b', note: 'Blue kettle' }]);
+    expect((await get<{ items: { id: string }[] }>('/api/data')).items.map((i) => i.id)).toEqual(['a']);
+    const mine = await get<Row[]>('/api/log?itemId=a');
+    expect(mine.map((r) => [r.itemId, r.what])).toEqual([['a', 'merged'], ['b', 'moved'], ['a', 'qty']]);
+    expect(mine.filter((r) => r.itemId === 'b')).toHaveLength(1);
+    expect(await get<Row[]>('/api/log?itemId=a&limit=1')).toMatchObject([{ what: 'merged' }]);
+    expect(await get<Row[]>('/api/log?itemId=b')).toMatchObject([{ what: 'moved' }]);
+  });
+
+  it('says which photos will not fit, and writes nothing', async () => {
+    const { post, get } = await site();
+    const six = (p: string) => Array.from({ length: 6 }, (_, n) => `${p}${n + 1}`);
+    await post('/api/data', { ops: [{ op: 'patchItem', id: 'a', patch: { photos: six('a') } }, { op: 'patchItem', id: 'b', patch: { photos: six('b') } }] });
+    const full = { ...merge, rev: 2, from: [{ id: 'b', rev: 2 }] };
+    const res = await post('/api/data', { ops: [full] });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: 'cannot_merge', why: 'photos', id: 'a', over: ['b5', 'b6'], at: 0, message: expect.stringContaining('2 photos will not fit') });
+    expect((await get<{ items: unknown[] }>('/api/data')).items).toHaveLength(2);
+    expect(await get('/api/log')).toEqual([]);
+    const ok = await post('/api/data', { ops: [{ ...full, photos: [...six('a').slice(0, 5), ...six('b').slice(0, 5)] }] });
+    expect(ok.status).toBe(200);
+    expect((await get<{ items: { photos: string[] }[] }>('/api/data')).items[0]!.photos).toHaveLength(10);
+  });
+
+  it('when the list saves and the log does not: says which rows were not written, and sending them again writes each once', async () => {
+    const { state, post, get } = await site();
+    state.logDown = true;
+    const res = await post('/api/data', { ops: [merge], log: [{ ...moved, at: T1 }, { ...moved, what: 'qty', at: T2 }] });
+    expect(res.status).toBe(200);
+    const done = (await res.json()) as Done;
+    // The list did save.
+    expect((await get<{ items: { id: string; rev: number }[] }>('/api/data')).items).toMatchObject([{ id: 'a', rev: 2 }]);
+    // All three rows are handed back whole: the merge's own and the caller's two.
+    expect(done.log).toEqual([]);
+    expect(done.unlogged.map((r) => r.what).sort()).toEqual(['merged', 'moved', 'qty']);
+    expect(done.unlogged.every((r) => r.id && r.at && r.itemId === 'a')).toBe(true);
+    expect(await get('/api/log')).toEqual([]);
+
+    state.logDown = false;
+    const again = await post('/api/log', { rows: done.unlogged });
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ log: done.unlogged, unlogged: [] });
+    const saves = state.logSaves;
+    // A second send of the same rows, as after a reply that never arrived, writes nothing.
+    expect(await (await post('/api/log', { rows: done.unlogged })).json()).toMatchObject({ unlogged: [] });
+    expect(state.logSaves).toBe(saves);
+    const rows = await get<Row[]>('/api/log');
+    expect(rows.map((r) => r.id).sort()).toEqual(done.unlogged.map((r) => r.id).sort());
+  });
+
+  it('the store sends rows the site could not write once more itself, and hands back what is still unwritten', async () => {
+    const inner = memoryBlobs();
+    let failures = 0;
+    const blobs: Blobs = { ...inner, set: async (key, text, was) => (key.startsWith('log/') && failures-- > 0 ? Promise.reject(new Error('down')) : inner.set(key, text, was)) };
+    const s = testSite(blobs).store();
+    await s.open();
+    const row = { itemId: 'a', name: 'Kettle', what: 'moved' as const, from: 'Flat', to: 'Boat', at: T1 };
+    // The log fails once: the store's second send gets the row in, and the caller has nothing to do.
+    failures = 1;
+    const first = await s.batch([{ op: 'addItem', id: 'a', body: thing('Kettle') }], [row]);
+    expect(first.unlogged).toEqual([]);
+    expect(first.log).toMatchObject([{ what: 'moved', at: T1 }]);
+    expect(await s.readLog()).toHaveLength(1);
+    // The log fails twice: the list is saved, and the row comes back to be sent later.
+    failures = 2;
+    const second = await s.batch([{ op: 'patchItem', id: 'a', patch: { qty: 2 }, rev: 1 }], [{ ...row, what: 'qty', at: T2 }]);
+    expect(s.snapshot().items).toMatchObject([{ qty: 2, rev: 2 }]);
+    expect(second.log).toEqual([]);
+    expect(second.unlogged).toMatchObject([{ what: 'qty', at: T2 }]);
+    expect(await s.readLog()).toHaveLength(1);
+    await s.appendLog(second.unlogged[0]!);
+    await s.appendLog(second.unlogged[0]!);
+    expect((await s.readLog()).map((l) => l.what)).toEqual(['qty', 'moved']);
+  });
+
+  it('writes a row named twice in one request once, whatever times its copies carry', async () => {
+    const { post, get } = await site();
+    const res = await post('/api/data', { ops: [{ op: 'patchItem', id: 'a', patch: { qty: 2 }, rev: 1 }], log: [{ ...moved, id: 'dup', at: T1 }, { ...moved, id: 'dup', at: T2 }, { ...moved, id: 'dup', at: T2 }] });
+    const done = (await res.json()) as Done;
+    expect(done.log).toMatchObject([{ id: 'dup', at: T1 }]);
+    expect(await get('/api/log')).toMatchObject([{ id: 'dup', at: T1 }]);
+  });
+
+  it('hands back only the rows of the month that did not save', async () => {
+    const inner = memoryBlobs();
+    const blobs: Blobs = { ...inner, set: async (key, text, was) => (key === 'log/2026-02.json' ? Promise.reject(new Error('down')) : inner.set(key, text, was)) };
+    const web = browser(testSite(blobs).handle);
+    const res = await web('/api/data', { method: 'POST', headers: { 'x-stowage': '1' }, body: JSON.stringify({ ops: [{ op: 'addItem', id: 'a', body: thing('Kettle') }], log: [{ ...moved, at: T1 }, { ...moved, at: T2 }] }) });
+    const done = (await res.json()) as Done;
+    expect(done.log.map((r) => r.at)).toEqual([T1]);
+    expect(done.unlogged.map((r) => r.at)).toEqual([T2]);
+  });
+
+  it('writes a single row sent twice with the same id once, and tells a failed row apart from a saved one', async () => {
+    const { state, post, get } = await site();
+    const first = await post('/api/log', { ...moved, id: 'row-1', at: T1 });
+    expect(first.status).toBe(201);
+    expect(await first.json()).toMatchObject({ id: 'row-1', at: T1 });
+    expect((await post('/api/log', { ...moved, id: 'row-1', at: T1 })).status).toBe(200);
+    expect(await get('/api/log')).toHaveLength(1);
+    state.logDown = true;
+    const failed = await post('/api/log', { ...moved, id: 'row-2', at: T1 });
+    expect(failed.status).toBe(503);
+    expect(await failed.json()).toMatchObject({ code: 'busy', unlogged: [{ id: 'row-2' }] });
+    expect((await post('/api/log', { rows: [{ itemId: 'a' }] })).status).toBe(400);
+  });
+});
+
 describe.each([['memory', memoryBlobs], ['Netlify’s local Blobs', localNetlifyBlobs]] as [string, () => Blobs][])('two devices on one site, kept in %s', (name, make) => {
   // Netlify's local stand-in checks and then writes in two steps, so two writes at one moment can both pass there.
   // The real service is checked on a test deploy (see docs/site.md); here the two-at-once tests run on the memory copy.

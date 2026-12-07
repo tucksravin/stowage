@@ -58,7 +58,7 @@ export interface Item {
   rebuy?: boolean | null;
   untilMove?: boolean | null;
   notes?: string | null;
-  /** Photo ids, up to 5. The first is the thumbnail. */
+  /** Photo ids, up to 10. The first is the thumbnail. */
   photos?: string[] | null;
   /** Which of `photos` are product pictures, not photos of the owner's own thing. */
   stockPhotos?: string[] | null;
@@ -134,7 +134,8 @@ export type LogWhat =
   | 'decided'
   | 'done'
   | 'undone'
-  | 'deleted';
+  | 'deleted'
+  | 'merged';
 
 /** Append only. */
 export interface LogEntry {
@@ -149,7 +150,8 @@ export interface LogEntry {
   sortId?: string;
 }
 
-export type NewLogEntry = Omit<LogEntry, 'id' | 'at'> & { at?: string };
+/** A row to append. `id` may be given so that sending the same row again writes it once; `at` defaults to now. */
+export type NewLogEntry = Omit<LogEntry, 'id' | 'at'> & { id?: string; at?: string };
 
 /** What a pure rule hands back for the caller to write: a log row without the item's identity. */
 export interface LogNote {

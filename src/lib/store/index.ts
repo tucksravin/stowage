@@ -1,4 +1,4 @@
 export * from './types';
-export { LocalStore, memoryStore, memoryBacking, type Backing, type Saved } from './local';
+export { LocalStore, memoryStore, memoryBacking, type Backing, type Commit, type Saved } from './local';
 export { deviceStore, deviceBacking, askToPersist } from './device';
 export { SiteStore, siteStore, SignedOutError, type SiteOpts } from './site';

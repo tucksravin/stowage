@@ -30,7 +30,7 @@ Everything is an item: a thing, a stock of parts, a box, or a place.
 | `rebuy` | boolean | Would the owner buy it again |
 | `untilMove` | boolean | Needed until the move |
 | `notes` | string | Model, serial, condition. For a bin of small parts: its contents |
-| `photos` | array of photo ids | Up to 5. The first is the thumbnail |
+| `photos` | array of photo ids | Up to 10. The first is the thumbnail |
 | `stockPhotos` | array of photo ids | Which of `photos` are product pictures, not photos of the owner's own thing |
 | `status` | `have`, `lent`, `gone` | |
 | `gone` | `{how, on, priceUsd, to}` | Present when lent or gone. `how`: `sold`, `given`, `tossed`, `lost`, `broke`, `stolen`, `lent`. `on`: the day, `YYYY-MM-DD`. `priceUsd`: total received |
@@ -56,7 +56,10 @@ One record.
 
 ## Log
 
-`{id, itemId, name, at, what, from, to, note, sortId}`. Append only. `what`: `moved`, `gone`, `back`, `lent`, `qty`, `split`, `decided`, `done`, `undone`, `deleted`.
+`{id, itemId, name, at, what, from, to, note, sortId}`. Append only. `what`: `moved`, `gone`, `back`, `lent`, `qty`, `split`, `decided`, `done`, `undone`, `deleted`, `merged`.
+
+- **A row's `id` is what keeps it from being written twice.** Whoever sends a row may give it one; otherwise the store does. A row whose id is already in the log is left as it is, so the same row can be sent again safely. On the site a row is filed by the month of its `at` and only that month is looked in, so a row sent again must carry the same `at`.
+- **A `merged` row links two histories.** A merge writes one on the record that stays for each record merged into it: `from` is the merged record's id and `note` its name. No old row is moved or rewritten. Reading one record's history follows these rows back (`historyOf` in `src/lib/model/history.ts`), through earlier merges too, so it returns the merged records' rows as well.
 
 ## Versions
 
@@ -71,3 +74,11 @@ The app pins every write. When one is refused, it sends the same change again on
 - Taking a done mark back restores a thing the sort marked gone. It does not move a loaded thing back.
 - The editor writes only the fields that changed.
 - A split makes a second record for the part that moved, without the photos, and lowers the count on the first.
+- A merge makes two or more records of one thing into one (`mergePlan` in `src/lib/model/merge.ts`). One record stays and the others are deleted, in a single change.
+  - Every record in it is pinned to the `rev` that was read. If any of them has changed, nothing is saved.
+  - The record that stays keeps its own fields. `category`, `resaleUsd`, `replaceUsd`, `lastUsed`, `rebuy` and `untilMove` are filled from the others, in the order they are named, where it has none. A weight comes with its `weightIs`. With no place of its own it takes the first place the others have, and a `spot` only from a record in the same place. A pile decided in the running sort carries over when it has none decided in that sort.
+  - Notes are joined, each under the name of the record it came from. A note that is already there word for word is not repeated.
+  - The earliest `createdAt` is kept.
+  - Counts are not added up. Whoever asks for the merge says the count, the name and the place.
+  - Photos: the survivor's as they are, then each merged record's in the order named, without repeats. More than 10 is refused, with the list of the ones that would not fit, until the 10 to keep are named. A photo left out stays stored and is on no record.
+  - A record that still has things in it, or that stands for somewhere things are going, cannot be merged away. Move its contents in the same batch first.

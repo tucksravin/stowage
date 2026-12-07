@@ -16,7 +16,7 @@ It is early. I am building it through a move of my own, and this is the first wo
 - **Weight as a budget.** A weight for one of each thing, marked weighed or a guess. A packed box can carry its own weighed total. Unweighed things are counted, never treated as zero. Give a place a limit and Stowage shows what is in it against that limit.
 - **A sort**, for a move or a clear-out: name the places things are going, and each becomes a pile next to sell, give away, toss and not sorted. Marking a thing done takes effect at once: sold, given and tossed set its status and the day; loaded moves it. Each pile shows its count and weight against the place's limit.
 - **Parts that run down**: counts with plus and minus, a unit, a running-low mark, and a split that moves part of a count elsewhere.
-- **Photos**, up to five a thing, made smaller in the browser before they are kept.
+- **Photos**, up to ten a thing, made smaller in the browser before they are kept.
 - **A history** of moves, sales, count changes and decisions, and a copy of everything as CSV.
 - **Your own kinds of thing**: rename, add and remove them.
 

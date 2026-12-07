@@ -30,6 +30,8 @@ export function logLine(e: Pick<LogEntry, 'what' | 'from' | 'to' | 'note'>, pile
       return 'Done mark taken back';
     case 'deleted':
       return 'Deleted';
+    case 'merged':
+      return e.note ? `Merged in "${e.note}"` : 'Merged in another record';
     default:
       return String(e.what);
   }
@@ -54,4 +56,23 @@ export function byDay(rows: LogEntry[]): LogDay[] {
     else out.push({ day, rows: [r] });
   }
   return out;
+}
+
+/**
+ * One record's history: its own rows, and the rows of every record merged into it.
+ * A merge leaves a `merged` row on the record that stays, with the other record's id in `from`; this follows those rows
+ * back, through earlier merges too. The rows come back in the order given.
+ */
+export function historyOf(rows: LogEntry[], itemId: string): LogEntry[] {
+  const ids = new Set([itemId]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const r of rows) {
+      if (r.what === 'merged' && r.from && ids.has(r.itemId) && !ids.has(r.from)) {
+        ids.add(r.from);
+        grew = true;
+      }
+    }
+  }
+  return rows.filter((r) => ids.has(r.itemId));
 }
