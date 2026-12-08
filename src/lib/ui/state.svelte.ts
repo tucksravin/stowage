@@ -26,12 +26,16 @@ export const pref = {
   },
 };
 
-/** History rows waiting to be written, kept in the browser so they outlast a reload. */
-const waitingRows: Kept = {
-  load: () => JSON.parse(pref.get('unlogged') ?? '[]') as LogEntry[],
-  save: (rows) => pref.set('unlogged', JSON.stringify(rows)),
-};
+/**
+ * History rows waiting to be written, kept in the browser so they outlast a reload. Each kind of list has its own:
+ * a row waiting for the shared list must never be written into a list kept on the device.
+ */
+export const waitingRows = (kind: Store['kind']): Kept => ({
+  load: () => JSON.parse(pref.get('unlogged.' + kind) ?? '[]') as LogEntry[],
+  save: (rows) => pref.set('unlogged.' + kind, JSON.stringify(rows)),
+});
 
+const SETUP_MOVED = 'Something this change rests on was changed somewhere else, so nothing was saved. Try that again.';
 const HISTORY_WAITING = 'Saved. The history of that change is not written yet; it will be sent again.';
 
 export interface Session {
@@ -82,7 +86,7 @@ export class AppState {
    * `signOut`: leave the shared list. `useSite`: go to the shared list from a list kept on this device.
    * `scan`: read photos into suggested rows. Each is there only when it applies.
    */
-  constructor(readonly store: Store, readonly session: Session = {}, kept: Kept = waitingRows) {
+  constructor(readonly store: Store, readonly session: Session = {}, kept: Kept = waitingRows(store.kind)) {
     this.outbox = new Outbox(store, kept);
   }
 
@@ -153,11 +157,13 @@ export class AppState {
    * refused and said. `also` is more changes for the same batch: all of it is saved, or none.
    */
   async patch(read: Item, patch: ItemPatch, logs: LogNote[] = [], also: WriteOp[] = []): Promise<boolean> {
-    if (!Object.keys(patch).length && !also.length) return true;
+    const own = Object.keys(patch).length > 0;
+    if (!own && !also.length) return true;
     let base = read;
     for (let tries = 0; tries < 3; tries += 1) {
       try {
-        await this.send([{ op: 'patchItem', id: read.id, patch, rev: base.rev }, ...also], this.rowsFor(read, logs));
+        // The rows carry the name the record has now, which on a second try is not the one that was read.
+        await this.send([...(own ? [{ op: 'patchItem' as const, id: read.id, patch, rev: base.rev }] : []), ...also], this.rowsFor({ id: read.id, name: base.name }, logs));
         return true;
       } catch (e) {
         if (isConflict(e) && e.collection === 'items' && e.id === read.id) {
@@ -174,7 +180,7 @@ export class AppState {
           base = current;
           continue;
         }
-        this.say(saveError(e, "That change didn't save. Try again."), true);
+        this.say(isConflict(e) ? SETUP_MOVED : saveError(e, "That change didn't save. Try again."), true);
         return false;
       }
     }
@@ -211,13 +217,14 @@ export class AppState {
     return this.store.addItem(body, id);
   }
 
-  async remove(it: Item): Promise<boolean> {
+  /** Delete a record, with its history row. `also` is more changes for the same batch: all of it is saved, or none. */
+  async remove(it: Item, also: WriteOp[] = []): Promise<boolean> {
     try {
-      await this.send([{ op: 'deleteItem', id: it.id, rev: it.rev }], this.rowsFor(it, [{ what: 'deleted' }]));
+      await this.send([{ op: 'deleteItem', id: it.id, rev: it.rev }, ...also], this.rowsFor(it, [{ what: 'deleted' }]));
       for (const p of it.photos ?? []) void this.dropPhoto(p, it.id);
       return true;
     } catch (e) {
-      this.say(isConflict(e) ? `"${it.name}" was changed somewhere else. Look at it again before deleting it.` : saveError(e, "That didn't delete. Try again."), true);
+      this.say(isConflict(e) ? (e.collection === 'items' ? `"${it.name}" was changed somewhere else. Look at it again before deleting it.` : SETUP_MOVED) : saveError(e, "That didn't delete. Try again."), true);
       return false;
     }
   }

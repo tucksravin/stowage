@@ -2,7 +2,7 @@
 // Pure. The merge itself is `mergePlan` in merge.ts; this shows its answer and makes the one change to send.
 
 import { MAX_PHOTOS } from './edit';
-import { day, fin, lb, money } from './format';
+import { r2, day, fin, lb, money } from './format';
 import { kindLabel } from './kinds';
 import { mergePlan, type MergeRefusal } from './merge';
 import type { Pile } from './piles';
@@ -41,9 +41,9 @@ export function mergeFind(ix: Index, it: Item, q: string, limit = 8): Item[] {
 
 /** What he sets on the merge screen. */
 export interface MergeAsk {
-  /** The name for the record that stays. Empty: its own. */
-  name?: string;
-  /** The count for the record that stays. Counts are not added up: he says it. Null: its own. */
+  /** The name for the record that stays, when he typed one. Left out or empty: its own, as it is now. */
+  name?: string | null;
+  /** The count for the record that stays, when he typed one. Counts are not added up. Left out or null: its own. */
   qty?: number | null;
   /** Photos he has unticked: they are left out. */
   off?: string[];
@@ -60,7 +60,7 @@ export interface MergeChange {
 
 export interface MergeView {
   ok: true;
-  /** The one change to send. Null while it cannot go: more photos are ticked than a record holds. */
+  /** The one change to send. Null while it cannot go: more photos are ticked than a record holds, or the count is not one. */
   op: Extract<WriteOp, { op: 'mergeItems' }> | null;
   /** The record that stays, as it will be. */
   after: Item;
@@ -76,6 +76,12 @@ export interface MergeView {
   dropped: string[];
   /** Each record's count, the one that stays first. */
   counts: number[];
+  /** The same, as he reads them: with the unit where a record has one. */
+  countsText: string[];
+  /** The counts added up, for the screen to offer. Null when they are not all in one unit. */
+  sum: number | null;
+  /** The count he typed is not a count: the merge waits. */
+  badQty: boolean;
 }
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -119,6 +125,7 @@ export function mergeView(ix: Index, kinds: Kind[], piles: Pile[], survivor: Ite
   const asked: ItemPatch = {};
   const name = (ask.name ?? '').trim();
   if (name && name !== survivor.name) asked.name = name;
+  const badQty = ask.qty != null && !(fin(ask.qty) && ask.qty >= 0);
   if (fin(ask.qty) && ask.qty >= 0 && ask.qty !== qtyOf(survivor)) asked.qty = ask.qty;
 
   // While too many are ticked, the rest of the record is still shown, as it would be with the first that fit.
@@ -135,7 +142,8 @@ export function mergeView(ix: Index, kinds: Kind[], piles: Pile[], survivor: Ite
     changes.push({ label, was: read(survivor), now: read(after), from: src.map((o) => o.name).join(', ') });
   }
 
-  const op: MergeView['op'] = untick
+  const units = new Set(records.map((r) => r.unit ?? ''));
+  const op: MergeView['op'] = untick || badQty
     ? null
     : {
         op: 'mergeItems',
@@ -155,5 +163,8 @@ export function mergeView(ix: Index, kinds: Kind[], piles: Pile[], survivor: Ite
     untick,
     dropped: all.filter((p) => off.has(p)),
     counts: records.map(qtyOf),
+    countsText: records.map((r) => qtyOf(r) + (r.unit ? ' ' + r.unit : '')),
+    sum: units.size === 1 ? r2(records.reduce((n, r) => n + qtyOf(r), 0)) : null,
+    badQty,
   };
 }

@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { kindsOf, mergeView, pilesOf, split, type Item, type LogEntry, type MergeView, type NewItem } from '../model';
 import { memoryBlobs, type Blobs } from '../server/blobs';
 import { testSite } from '../server/testing';
 import { memoryStore, type Kept, type Store } from '../store';
-import { AppState } from './state.svelte';
+import { AppState, waitingRows } from './state.svelte';
 
 const thing = (name: string, over: Partial<NewItem> = {}): NewItem => ({ v: 2, name, type: 'thing', in: null, status: 'have', ...over });
 const shelf = (): Kept & { rows: LogEntry[] } => {
@@ -111,7 +111,7 @@ describe('a change made on a screen', () => {
     expect(await store.readLog()).toEqual([]);
   });
 
-  it('splits a count as one change: the old record, the new one and the row, or none of them', async () => {
+  it('splits a count as one change: the old record, the new one and the row', async () => {
     const store = memoryStore();
     const app = await started(store);
     const a = await app.add(thing('Screws', { qty: 10 }), 'a');
@@ -119,11 +119,61 @@ describe('a change made on a screen', () => {
     expect(await app.splitOff(a, s)).toBe(true);
     expect(store.snapshot().items.map((i) => i.qty).sort()).toEqual([4, 6]);
     expect(await store.readLog()).toMatchObject([{ itemId: 'a', what: 'split' }]);
-    // The count moved on somewhere else: nothing of a second split is saved, not even the new record.
-    await store.patchItem('a', { qty: 2 });
-    expect(await app.splitOff(a, s)).toBe(false);
+  });
+
+  it('saves none of a change when a later part of its batch is refused', async () => {
+    const store = memoryStore();
+    const app = await started(store);
+    const a = await app.add(thing('Screws', { qty: 10 }), 'a');
+    await app.add(thing('Nails'), 'b');
+    // The record's own change is fine and comes first; the new record's id is taken, so the batch is refused.
+    expect(await app.patch(a, { qty: 6 }, [{ what: 'split', note: '4 moved' }], [{ op: 'addItem', id: 'b', body: thing('Screws', { qty: 4 }) }])).toBe(false);
+    expect(store.snapshot().items.find((i) => i.id === 'a')).toMatchObject({ qty: 10, rev: 1 });
     expect(store.snapshot().items).toHaveLength(2);
-    expect(await store.readLog()).toHaveLength(1);
+    expect(await store.readLog()).toEqual([]);
+    expect(app.notice.err).toBe(true);
+  });
+
+  it('saves a record and the setup in one batch, and neither when the setup has moved on', async () => {
+    const store = memoryStore();
+    const app = await started(store);
+    const a = await app.add(thing('Shed', { type: 'place' }), 'a');
+    const rev = app.settings.rev ?? 0;
+    expect(await app.patch(a, { name: 'Big shed' }, [], [{ op: 'patchSettings', patch: { kinds: [] }, rev }])).toBe(true);
+    expect(store.snapshot().settings.rev).toBe(rev + 1);
+    // Pinned to the setup as it was before that save: nothing of this one is kept.
+    const b = app.ix.byId.get('a')!;
+    expect(await app.patch(b, { name: 'Small shed' }, [], [{ op: 'patchSettings', patch: { kinds: [] }, rev }])).toBe(false);
+    expect(store.snapshot().items[0]).toMatchObject({ name: 'Big shed', rev: 2 });
+    expect(await app.remove(b, [{ op: 'patchSettings', patch: { kinds: [] }, rev }])).toBe(false);
+    expect(store.snapshot().items).toHaveLength(1);
+    expect(await store.readLog()).toEqual([]);
+    expect(await app.remove(b, [{ op: 'patchSettings', patch: { kinds: [] }, rev: rev + 1 }])).toBe(true);
+    expect(store.snapshot().items).toEqual([]);
+    expect(store.snapshot().settings.rev).toBe(rev + 2);
+  });
+
+  it('writes a row under the name the record has when the change is saved', async () => {
+    const store = memoryStore();
+    const app = await started(store);
+    const a = await app.add(thing('Kettle'), 'a');
+    await store.patchItem('a', { name: 'Blue kettle' });
+    expect(await app.patch(a, { qty: 2 }, [{ what: 'qty', from: '1', to: '2' }])).toBe(true);
+    expect(await store.readLog()).toMatchObject([{ itemId: 'a', name: 'Blue kettle', what: 'qty' }]);
+  });
+
+  it('keeps the waiting rows of the shared list apart from those of a list on the device', () => {
+    const held = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => held.get(k) ?? null, setItem: (k: string, v: string) => void held.set(k, v) });
+    try {
+      const row = { id: 'r1', itemId: 'a', name: 'Kettle', what: 'qty', at: '2026-01-01T00:00:00.000Z' } as LogEntry;
+      waitingRows('site').save([row]);
+      expect(waitingRows('site').load()).toEqual([row]);
+      expect(waitingRows('device').load()).toEqual([]);
+      expect(waitingRows('memory').load()).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('records the running sort on a row', async () => {

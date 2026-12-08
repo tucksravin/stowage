@@ -2,8 +2,9 @@
   // The editor for one record: a thing, parts, a box or a place. It saves only the fields that changed.
   import {
     destinationsOf, diff, draftOf, MAX_PHOTOS, fullPath, GOES_CHOICES, isBoxy, kindId, lastUsedChoices, NOT_PLACED, num, plural, present, qtyOf,
-    r2, RESERVED_PILE_IDS, split, STATUS_CHOICES, type Destination, type Draft, type Item,
+    r2, RESERVED_PILE_IDS, split, STATUS_CHOICES, type Destination, type Draft, type Item, type WriteOp,
   } from '../model';
+  import { tick } from 'svelte';
   import { saveError, type AppState } from './state.svelte';
   import Merge from './Merge.svelte';
   import Photo from './Photo.svelte';
@@ -67,6 +68,9 @@
     return dest0 ? all.map((x) => (x.id === dest0.id ? { ...x, ...next } : x)) : [...all, next];
   }
 
+  /** The destinations list as a change for the same batch as the record, pinned to the setup as read. */
+  const setup = (destinations: Destination[]): WriteOp => ({ op: 'patchSettings', patch: { destinations }, rev: app.settings.rev ?? 0 });
+
   async function save(): Promise<void> {
     busy = true;
     status = { text: 'Saving…', err: false };
@@ -83,12 +87,8 @@
     }
     const { patch, logs, removedPhotos } = diff(app.ix, read, draft());
     const dests = destinations((patch.name ?? read.name).trim());
-    if (!(await app.patch(read, patch, logs))) {
-      busy = false;
-      status = { text: app.notice.text, err: true };
-      return;
-    }
-    if (dests && !(await app.patchSettings({ destinations: dests }))) {
+    // The record and the setup that names it as somewhere things go are one batch: both are saved, or neither.
+    if (!(await app.patch(read, patch, logs, dests ? [setup(dests)] : []))) {
       busy = false;
       status = { text: app.notice.text, err: true };
       return;
@@ -99,8 +99,7 @@
 
   async function remove(): Promise<void> {
     busy = true;
-    if (await app.remove(read)) {
-      if (dest0) await app.patchSettings({ destinations: destinationsOf(app.settings).filter((x) => x.id !== dest0.id) });
+    if (await app.remove(read, dest0 ? [setup(destinationsOf(app.settings).filter((x) => x.id !== dest0.id))] : [])) {
       onclose();
     } else {
       busy = false;
@@ -117,6 +116,13 @@
     }
     status = { text: '', err: false };
     merging = true;
+  }
+
+  /** Back from the merge screen without merging: the keyboard goes back to the button that opened it. */
+  async function stopMerge(): Promise<void> {
+    merging = false;
+    await tick();
+    document.getElementById('e_merge')?.focus();
   }
 
   async function splitOff(): Promise<void> {
@@ -261,7 +267,7 @@
   </div>
   <p class="status" class:err={status.err} role="status">{status.text}</p>
 
-  {#if merging}<Merge {app} item={read} oncancel={() => (merging = false)} ondone={onclose} />{/if}
+  {#if merging}<Merge {app} item={read} oncancel={stopMerge} ondone={onclose} />{/if}
 
   {#if !merging && !boxy && present(read) && qtyOf(read) > 0}
     <div class="row part">

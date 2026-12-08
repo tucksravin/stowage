@@ -120,4 +120,23 @@ describe('changes sent with their history', () => {
     await out.send([{ op: 'addItem', id: 'a', body: thing('Kettle') }]);
     expect(store.snapshot().items).toHaveLength(1);
   });
+
+  it('keeps the rows another tab is holding: two outboxes over one shelf do not overwrite each other', async () => {
+    const { state, store } = site();
+    const kept = shelf();
+    const a = new Outbox(store, kept);
+    const b = new Outbox(store, kept);
+    await store.addItem(thing('Kettle'), 'k');
+    state.down = 100;
+    await a.send([{ op: 'patchItem', id: 'k', patch: { qty: 2 } }], [{ id: 'r1', itemId: 'k', name: 'Kettle', what: 'qty', to: '2' }]);
+    await b.send([{ op: 'patchItem', id: 'k', patch: { qty: 3 } }], [{ id: 'r2', itemId: 'k', name: 'Kettle', what: 'qty', to: '3' }]);
+    expect(kept.rows.map((r) => r.id)).toEqual(['r1', 'r2']);
+    expect(a.waiting.map((r) => r.id)).toEqual(['r1']);
+    // The log comes back. One tab sends everything on the shelf, the other tab's row too; then neither holds any.
+    state.down = 0;
+    expect(await b.flush()).toEqual([]);
+    expect(kept.rows).toEqual([]);
+    expect(await a.flush()).toEqual([]);
+    expect((await store.readLog()).map((r) => r.id).sort()).toEqual(['r1', 'r2']);
+  });
 });

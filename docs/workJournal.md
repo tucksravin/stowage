@@ -2,6 +2,66 @@
 
 Newest first.
 
+## 2026-12-08, about 10:30am PT: a merge screen, and the screens' history inside their batches
+
+**Netlify site linked: yes.** Built on the branch `merge-loose-ends`; not on `main` until the owner says. Nothing was read from or written to a real list: every test and every browser pass used made-up records.
+
+### What was built
+
+- **Every screen sends a change and its history rows as one batch** (`ui/state.svelte.ts`): an edit, a move, a count, a split, a delete, a pile, a done mark. A refused change writes no row. Nothing in `src/lib/ui` calls `appendLog` any more.
+  - A split is one batch: the lower count, the new record and the row.
+  - A place that is somewhere things are going is saved or deleted in one batch with the setup that names it, pinned to the setup as read. Before, that was two saves, and the second could be refused after the first was in.
+- **A history row the log would not take is kept and sent again** (`store/outbox.ts`). On the shared list the list can save and a month's log fail; the store hands those rows back. The app keeps them in the browser, says "the history of that change is not written yet", and sends them when it next starts and after its next saved change, with the same ids and times, so none is written twice.
+- **A merge screen** (`ui/Merge.svelte`; its rules, tests first, in `model/mergeView.ts`). It opens from a record's editor, "Merge with another record".
+  - It offers likely doubles (other records sharing words of four letters or more) and a search for any other record.
+  - He picks the record that stays, and may set its name and count. Counts are not added up: the screen says each record's count and offers the sum when they are in one unit.
+  - It shows the record as it will be: each field that changes, what it was, what it becomes and which record that came from; the photos; the records that will be deleted.
+  - More than ten photos: every photo is shown ticked and Merge waits until ten or fewer are. A photo left out is deleted after the merge is saved, unless another record still shows it.
+  - Merge sends one `mergeItems` change pinned to the version of every record shown. The write makes the history rows.
+- 414 tests (412 run, 2 only on the memory copy, as before), up from 371. `npm run check` and `npm run build` pass.
+- **Looked at in Chromium** through the dev server, on the device store, at 390 and 1200 wide, dark and light: add records with photos, open one, merge another into it, untick two of twelve photos, set the name and the count, merge, read the list and History. Also in two tabs: a record changed in the second tab while the merge screen was open in the first.
+
+### Reviewed before the push
+
+A second reader went through the branch. It found no fault in which photos are deleted, no history row written for a refused change, and no batch saved in part. What it did find was fixed, each with a test first:
+
+- **The merge screen held a copy of the name and the count** from when the editor opened, and sent them as his own. A count changed on another device in between was put back by the merge. The screen now holds neither until he types one.
+- **A record changed somewhere else while the screen was open was merged as it then was**, whether or not he had looked again. The screen now says which record changed, shows it as it is, and waits for "I have looked".
+- **Waiting history rows were kept under one name for every list**, so rows waiting for the shared list could be written into a list on the device. Each kind of list now keeps its own.
+- **Two tabs overwrote each other's waiting rows.** Each change to them now starts from what is kept at that moment.
+- **The editor's two-save cases** above (a destination place saved or deleted) were found here.
+- A count that is not a number, or is below zero, was dropped without a word. Merge now waits and says so.
+- A history row written on a second try carried the name the record had when it was opened. It now carries the name it has when saved.
+- The keyboard: opening the merge screen puts focus on its heading, Cancel puts it back on the button, and the messages are in regions that are always on the page.
+- Two tests did not test what their names said. One was split in two; the other now tries the case it names.
+
+### Decided by the owner, 2026-12-08
+
+- **The merge starts from an open record,** not from a screen of its own.
+- **The preview is the merged record in full,** not only a list of differences.
+- **Past ten photos he unticks the extras;** the screen does not choose for him, and a photo left out is deleted unless another record shows it.
+
+### Decided here, and why
+
+- **Likely doubles are found by shared words only.** It is a place to start; the search reaches every other record. A box, a place or a record marked gone is not offered.
+- **A record with unsaved changes in its editor cannot start a merge.** The merge works on the record as saved.
+- **The name and count boxes show the record's own until he types.** Choosing a different record to stay clears what he typed.
+- **Waiting rows live in the browser's storage, by kind of list.** They are few and small, and must outlast a reload.
+
+### Known limits
+
+- **A save whose answer is lost on the way back** reads as not saved. If the list did save, any history rows the site could not write are not kept, and doing the change again writes its rows again. This was so before; the batch does not change it.
+- **Rows a merge writes carry no `sortId`.** The write makes them, and it is not told which sort is running for rows.
+- **The place a merge fills in can differ from the preview** if a place record changes on another device in the moment between the preview and the save, because places are not pinned by the merge.
+- **There is still no screen for one record's history.** The History view lists every row; `GET /api/log?itemId=` reads one record's, merged records included.
+- **The merge screen has not run against real Netlify Blobs.** It sends the same `mergeItems` change the site's tests cover.
+- **Merges done before 7 December, from outside, are not linked by anything in this repo.**
+
+### Next
+
+1. A screen for one record's history, following `merged` rows.
+2. A screen for the kinds list and for destinations that have no place.
+
 ## 2026-12-07, about 1:50pm PT: a merge of its own, and history rows inside the batch
 
 **Netlify site linked: yes.** Merged to `main` on the owner's say, about 2:10pm PT, as one push. Built on the branch `merge-op`; nothing was read from or written to a real list.

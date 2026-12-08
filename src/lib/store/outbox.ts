@@ -17,23 +17,30 @@ const inMemory = (): Kept => {
   return { load: () => rows, save: (r) => void (rows = r) };
 };
 
+const sound = (had: unknown): LogEntry[] => (Array.isArray(had) ? had.filter((r): r is LogEntry => !!r && typeof r.id === 'string' && typeof r.itemId === 'string') : []);
+
 export class Outbox {
-  private rows: LogEntry[];
+  /** The rows as last read from where they are kept, or as last held when that cannot be read. */
+  private rows: LogEntry[] = [];
   /** One send of the waiting rows at a time. */
   private flushing: Promise<LogEntry[]> | null = null;
 
   constructor(private store: Store, private kept: Kept = inMemory()) {
-    let had: unknown = [];
-    try {
-      had = kept.load();
-    } catch {
-      /* Nothing can be read back: start with nothing waiting. */
-    }
-    this.rows = Array.isArray(had) ? had.filter((r): r is LogEntry => !!r && typeof r.id === 'string' && typeof r.itemId === 'string') : [];
+    this.reload();
   }
 
   /** History rows whose changes are saved and which are not written yet. */
   get waiting(): LogEntry[] {
+    return this.rows;
+  }
+
+  /** Another tab may have kept rows since this one last looked, so every change starts from what is kept now. */
+  private reload(): LogEntry[] {
+    try {
+      this.rows = sound(this.kept.load());
+    } catch {
+      /* Nothing can be read back: carry on with what is held here. */
+    }
     return this.rows;
   }
 
@@ -52,14 +59,15 @@ export class Outbox {
    */
   async send(ops: WriteOp[], log: NewLogEntry[] = []): Promise<BatchDone> {
     const done = await this.store.batch(ops, log);
-    if (done.unlogged.length) this.hold([...this.rows, ...done.unlogged.filter((r) => !this.rows.some((w) => w.id === r.id))]);
-    else if (this.rows.length) await this.flush();
+    const had = this.reload();
+    if (done.unlogged.length) this.hold([...had, ...done.unlogged.filter((r) => !had.some((w) => w.id === r.id))]);
+    else if (had.length) await this.flush();
     return done;
   }
 
   /**
-   * Send the waiting rows again. Each keeps its id and its time, so one that did get in is not written twice.
-   * Resolves to the rows still waiting.
+   * Send the waiting rows again. Each keeps its id and its time, so one that did get in is not written twice,
+   * whichever tab sends it. Resolves to the rows still waiting.
    */
   flush(): Promise<LogEntry[]> {
     if (!this.flushing) {
@@ -72,15 +80,15 @@ export class Outbox {
   }
 
   private async drain(): Promise<LogEntry[]> {
-    for (const row of [...this.rows]) {
+    for (const row of [...this.reload()]) {
       try {
         await this.store.appendLog(row);
-        this.hold(this.rows.filter((r) => r.id !== row.id));
+        this.hold(this.reload().filter((r) => r.id !== row.id));
       } catch {
         // The log is still not taking rows: stop, and keep the rest in order for the next try.
         break;
       }
     }
-    return this.rows;
+    return this.reload();
   }
 }

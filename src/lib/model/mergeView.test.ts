@@ -180,5 +180,38 @@ describe('what a merge will do, before it is asked for', () => {
     const a = item('a');
     expect(mergeView(ix, kinds, piles, a, [], {}, null)).toEqual({ ok: false, why: 'records' });
     expect(mergeView(ix, kinds, piles, a, [a], {}, null)).toEqual({ ok: false, why: 'records' });
+    const b = item('b');
+    expect(mergeView(ix, kinds, piles, a, [b, b], {}, null)).toEqual({ ok: false, why: 'records' });
+  });
+
+  it('offers the sum only when every count is in the same unit, and says each count with its unit', () => {
+    const v = view(item('a', { qty: 1, unit: 'pair' }), [item('b', { qty: 2, unit: 'pair' })]);
+    expect(v.countsText).toEqual(['1 pair', '2 pair']);
+    expect(v.sum).toBe(3);
+    const mixed = view(item('a', { qty: 3, unit: 'm' }), [item('b', { qty: 2 })]);
+    expect(mixed.countsText).toEqual(['3 m', '2']);
+    expect(mixed.sum).toBeNull();
+    expect(view(item('a', { qty: 0.1 }), [item('b', { qty: 0.2 })]).sum).toBe(0.3);
+  });
+
+  it('does not go while the count he typed is not a count', () => {
+    const a = item('a', { qty: 1 });
+    for (const qty of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const v = view(a, [item('b')], { qty });
+      expect(v.badQty).toBe(true);
+      expect(v.op).toBeNull();
+    }
+    const fine = view(a, [item('b')], { qty: 0 });
+    expect(fine.badQty).toBe(false);
+    expect(fine.op).toMatchObject({ patch: { qty: 0 } });
+    expect(view(a, [item('b')], { qty: null }).badQty).toBe(false);
+  });
+
+  it('leaves the name and the count alone when he set neither, whatever they are now', () => {
+    // The screen holds no copy of them: a record changed somewhere else while the screen is open is merged as it is.
+    const a = item('a', { name: 'Kettle, renamed elsewhere', qty: 5, rev: 9 });
+    const v = view(a, [item('b', { rev: 2 })]);
+    expect(v.op).toEqual({ op: 'mergeItems', id: 'a', rev: 9, from: [{ id: 'b', rev: 2 }] });
+    expect(v.after).toMatchObject({ name: 'Kettle, renamed elsewhere', qty: 5 });
   });
 });

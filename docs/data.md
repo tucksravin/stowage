@@ -80,5 +80,5 @@ The app pins every write. When one is refused, it sends the same change again on
   - Notes are joined, each under the name of the record it came from. A note that is already there word for word is not repeated.
   - The earliest `createdAt` is kept.
   - Counts are not added up. Whoever asks for the merge says the count, the name and the place.
-  - Photos: the survivor's as they are, then each merged record's in the order named, without repeats. More than 10 is refused, with the list of the ones that would not fit, until the 10 to keep are named. A photo left out stays stored and is on no record.
+  - Photos: the survivor's as they are, then each merged record's in the order named, without repeats. More than 10 is refused, with the list of the ones that would not fit, until the 10 to keep are named. A photo left out stays stored and is on no record; the write does not delete it. The app's merge screen deletes each one after the merge is saved, unless another record still shows it.
   - A record that still has things in it, or that stands for somewhere things are going, cannot be merged away. Move its contents in the same batch first.
