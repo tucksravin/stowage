@@ -4,7 +4,7 @@ Newest first.
 
 ## 2026-12-08, about 10:30am PT: a merge screen, and the screens' history inside their batches
 
-**Netlify site linked: yes.** Built on the branch `merge-loose-ends`; not on `main` until the owner says. Nothing was read from or written to a real list: every test and every browser pass used made-up records.
+**Netlify site linked: yes.** Built on the branch `merge-loose-ends` and merged to `main` on the owner's say, about 10:34am PT, as one push (`47fb22b`). While it was built, nothing was read from or written to a real list: every test and every browser pass used made-up records.
 
 ### What was built
 
@@ -54,8 +54,8 @@ A second reader went through the branch. It found no fault in which photos are d
 - **Rows a merge writes carry no `sortId`.** The write makes them, and it is not told which sort is running for rows.
 - **The place a merge fills in can differ from the preview** if a place record changes on another device in the moment between the preview and the save, because places are not pinned by the merge.
 - **There is still no screen for one record's history.** The History view lists every row; `GET /api/log?itemId=` reads one record's, merged records included.
-- **The merge screen has not run against real Netlify Blobs.** It sends the same `mergeItems` change the site's tests cover.
-- **Merges done before 7 December, from outside, are not linked by anything in this repo.**
+- **The merge screen itself has not run against real Netlify Blobs.** After the deploy, one `mergeItems` change of the kind it sends was sent to the live site from outside, on the owner's yes to a dry run, and read back: the record that stayed matched `mergePlan`'s answer field by field, the merged record was gone, and the site had written the `merged` and count rows.
+- **Merges done before 7 December, from outside, are linked by rows added to the log from outside** on 8 December, one `merged` row for each, dated as the merge was. Nothing in this repo did it.
 
 ### Next
 
