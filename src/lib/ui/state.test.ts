@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { split, type LogEntry, type NewItem } from '../model';
+import { kindsOf, mergeView, pilesOf, split, type Item, type LogEntry, type MergeView, type NewItem } from '../model';
 import { memoryBlobs, type Blobs } from '../server/blobs';
 import { testSite } from '../server/testing';
 import { memoryStore, type Kept, type Store } from '../store';
@@ -133,5 +133,70 @@ describe('a change made on a screen', () => {
     const a = await app.add(thing('Kettle'), 'a');
     await app.patch(a, { qty: 2 }, [{ what: 'qty', from: '1', to: '2' }]);
     expect((await store.readLog())[0]!.sortId).toBe(app.sort!.id);
+  });
+
+  describe('a merge', () => {
+    const photo = (): Blob => new Blob(['x'], { type: 'image/jpeg' });
+    const preview = (app: AppState, stays: string, goes: string[], ask = {}): MergeView => {
+      const rec = (id: string): Item => app.ix.byId.get(id)!;
+      const v = mergeView(app.ix, kindsOf(app.settings), pilesOf(app.settings), rec(stays), goes.map(rec), ask, app.settings.activeSort ?? null);
+      if (!v.ok) throw new Error(v.why);
+      return v;
+    };
+
+    it('is one change: the record that stays, the others gone, and the history the merge writes', async () => {
+      const store = memoryStore();
+      const app = await started(store);
+      await app.add(thing('Kettle', { qty: 1 }), 'a');
+      await app.add(thing('Blue kettle', { notes: 'Dented lid' }), 'b');
+      const batches: number[] = [];
+      const batch = store.batch.bind(store);
+      store.batch = (ops, log = []) => (batches.push(ops.length), batch(ops, log));
+      expect(await app.merge(preview(app, 'a', ['b'], { qty: 2 }))).toBe(true);
+      expect(batches).toEqual([1]);
+      expect(store.snapshot().items).toMatchObject([{ id: 'a', qty: 2, notes: 'Blue kettle: Dented lid', rev: 2 }]);
+      expect((await store.readLog()).map((r) => [r.itemId, r.what, r.from]).sort()).toEqual([['a', 'merged', 'b'], ['a', 'qty', '1']]);
+      expect(app.notice).toEqual({ text: 'Merged 1 record into "Kettle".', err: false });
+    });
+
+    it('deletes a photo left out, unless another record still shows it', async () => {
+      const store = memoryStore();
+      const app = await started(store);
+      const [p1, p2, p3] = [await store.putPhoto(photo()), await store.putPhoto(photo()), await store.putPhoto(photo())];
+      await app.add(thing('Kettle', { photos: [p1] }), 'a');
+      await app.add(thing('Blue kettle', { photos: [p2, p3] }), 'b');
+      await app.add(thing('Kettle box', { photos: [p3] }), 'c');
+      expect(await app.merge(preview(app, 'a', ['b'], { off: [p2, p3] }))).toBe(true);
+      expect(store.snapshot().items.find((i) => i.id === 'a')!.photos).toEqual([p1]);
+      await expect.poll(() => store.getPhoto(p2)).toBeNull();
+      expect(await store.getPhoto(p1)).not.toBeNull();
+      expect(await store.getPhoto(p3)).not.toBeNull();
+    });
+
+    it('saves nothing, deletes no photo and says so when a record changed after the preview was made', async () => {
+      const store = memoryStore();
+      const app = await started(store);
+      const [p1, p2] = [await store.putPhoto(photo()), await store.putPhoto(photo())];
+      await app.add(thing('Kettle', { photos: [p1] }), 'a');
+      await app.add(thing('Blue kettle', { photos: [p2] }), 'b');
+      const v = preview(app, 'a', ['b'], { off: [p2] });
+      await store.patchItem('b', { notes: 'from the phone' });
+      expect(await app.merge(v)).toBe(false);
+      expect(app.notice.err).toBe(true);
+      expect(store.snapshot().items.map((i) => i.rev)).toEqual([1, 2]);
+      expect(await store.readLog()).toEqual([]);
+      expect(await store.getPhoto(p2)).not.toBeNull();
+    });
+
+    it('does not go while more photos are ticked than a record holds', async () => {
+      const store = memoryStore();
+      const app = await started(store);
+      await app.add(thing('Kettle', { photos: ['a1', 'a2', 'a3', 'a4', 'a5', 'a6'] }), 'a');
+      await app.add(thing('Blue kettle', { photos: ['b1', 'b2', 'b3', 'b4', 'b5', 'b6'] }), 'b');
+      const v = preview(app, 'a', ['b']);
+      expect(v.op).toBeNull();
+      expect(await app.merge(v)).toBe(false);
+      expect(store.snapshot().items).toHaveLength(2);
+    });
   });
 });

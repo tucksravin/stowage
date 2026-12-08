@@ -5,6 +5,7 @@
     r2, RESERVED_PILE_IDS, split, STATUS_CHOICES, type Destination, type Draft, type Item,
   } from '../model';
   import { saveError, type AppState } from './state.svelte';
+  import Merge from './Merge.svelte';
   import Photo from './Photo.svelte';
   import WhereSelect from './WhereSelect.svelte';
 
@@ -21,6 +22,7 @@
   let status = $state({ text: '', err: false });
   let busy = $state(false);
   let confirming = $state(false);
+  let merging = $state(false);
 
   const lastUsedOpts = lastUsedChoices(new Date().getFullYear(), read.lastUsed);
   const inside = $derived((app.ix.kids.get(read.id) ?? []).length);
@@ -105,6 +107,16 @@
       confirming = false;
       status = { text: app.notice.text, err: true };
     }
+  }
+
+  /** A merge works on the record as saved, so anything changed here has to be saved or dropped first. */
+  function startMerge(): void {
+    if (Object.keys(diff(app.ix, read, draft()).patch).length || photoFiles?.length) {
+      status = { text: 'Save your changes first, then merge.', err: true };
+      return;
+    }
+    status = { text: '', err: false };
+    merging = true;
   }
 
   async function splitOff(): Promise<void> {
@@ -245,10 +257,13 @@
     {:else}
       <button type="button" class="ghost" onclick={() => (confirming = true)}>Delete</button>
     {/if}
+    {#if !boxy && !merging}<button type="button" class="ghost" id="e_merge" disabled={busy} onclick={startMerge}>Merge with another record</button>{/if}
   </div>
   <p class="status" class:err={status.err} role="status">{status.text}</p>
 
-  {#if !boxy && present(read) && qtyOf(read) > 0}
+  {#if merging}<Merge {app} item={read} oncancel={() => (merging = false)} ondone={onclose} />{/if}
+
+  {#if !merging && !boxy && present(read) && qtyOf(read) > 0}
     <div class="row part">
       <label class="f narrow"><span>Move some: how many</span><input type="number" id="e_splitN" bind:value={splitN} min="0" step="any" inputmode="decimal" placeholder={String(r2(qtyOf(read) / 2))} /></label>
       <label class="f"><span>To</span><WhereSelect {app} id="e_splitTo" bind:value={splitTo} /></label>

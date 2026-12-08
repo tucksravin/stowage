@@ -3,9 +3,9 @@
 import {
   activeSort, buildIndex, clashes, groupRows, kindsOf, newId, present, setPile, sortCtx, tally, toCsv, today, toggleDone, visible, listText,
   type Filter, type GroupBy, type Item, type ItemPatch, type LogEntry, type LogNote, type NewItem, type NewLogEntry, type Settings, type Show, type Sort,
-  type Split, type Tally, type WriteOp,
+  plural, type MergeView, type Split, type Tally, type WriteOp,
 } from '../model';
-import { isConflict, Outbox, type BatchDone, type Kept, type Snapshot, type Store } from '../store';
+import { isConflict, MergeError, Outbox, type BatchDone, type Kept, type Snapshot, type Store } from '../store';
 import { shrink } from './photos';
 import type { ScanResult } from './scan';
 
@@ -185,6 +185,26 @@ export class AppState {
   /** Move part of a count to a record of its own: the lower count, the new record and the history row, as one change. */
   async splitOff(read: Item, s: Split): Promise<boolean> {
     return this.patch(read, s.patch, [s.log], [{ op: 'addItem', id: newId('i'), body: s.copy }]);
+  }
+
+  /**
+   * Merge records, as the preview showed: one change, with every record pinned to the version the preview was made from.
+   * If any of them has changed since, nothing is saved. The merge writes its own history. A photo he left out is
+   * deleted, unless another record still shows it.
+   */
+  async merge(v: MergeView): Promise<boolean> {
+    if (!v.op) return false;
+    try {
+      await this.send([v.op], []);
+    } catch (e) {
+      if (isConflict(e)) this.say('One of these records was changed somewhere else, so nothing was merged. Look at them again.', true);
+      else this.say(e instanceof MergeError ? e.message : saveError(e, "The merge didn't save. Try again."), true);
+      return false;
+    }
+    for (const p of v.dropped) void this.dropPhoto(p, v.op.id);
+    const n = v.deleted.length;
+    if (!this.notice.text) this.say(`Merged ${n} ${plural(n, 'record', 'records')} into "${v.after.name}".`);
+    return true;
   }
 
   async add(body: NewItem, id?: string): Promise<Item> {
