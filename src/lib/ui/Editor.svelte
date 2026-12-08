@@ -114,19 +114,13 @@
       return;
     }
     busy = true;
-    try {
-      // The old record first: if it is refused, no second record is left behind.
-      if (!(await app.patch(read, s.patch, [s.log]))) {
-        status = { text: app.notice.text, err: true };
-        return;
-      }
-      await app.add(s.copy);
+    // One change: the lower count, the new record and the history row are saved together, or none of them is.
+    if (await app.splitOff(read, s)) {
       onclose();
-    } catch (e) {
-      status = { text: saveError(e, `The split half saved: "${read.name}" now shows ${s.patch.qty}, but the part that moved was not added. Add it by hand.`), err: true };
-    } finally {
-      busy = false;
+      return;
     }
+    busy = false;
+    status = { text: app.notice.text, err: true };
   }
 </script>
 
